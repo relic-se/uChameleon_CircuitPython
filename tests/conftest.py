@@ -29,8 +29,10 @@ for name, attributes in {
 }.items():
     module = types.ModuleType(name)
     for attribute in attributes:
-        # Classes must be real types, since annotations like `I2C|None` are evaluated on import
-        setattr(module, attribute, type(attribute, (), {}) if attribute[0].isupper() and not attribute.isupper() else None)
+        # Classes must be real types, since annotations like `I2C|None` are evaluated on import before
+        # Python 3.14. Constants such as INPUT_2 have an underscore, class names such as I2C do not.
+        is_class = attribute[0].isupper() and "_" not in attribute
+        setattr(module, attribute, type(attribute, (), {}) if is_class else None)
     sys.modules[name] = module
 sys.modules["board"].__getattr__ = lambda name: name  # any pin name
 sys.modules["supervisor"].get_setting = lambda key, default=None: False  # no USB audio
