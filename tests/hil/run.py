@@ -97,7 +97,7 @@ PROGRAMS = {
     "sampler": {
         "path": "programs/sampler.py",
         "pots": (1.0, 0.37, 1.0),  # mix, sensitivity of 0.9, level
-        "watch": "sampler.rate * sample_root if pressed else None",
+        "watch": "note_frequency",
         "when": "attack",
         "expected": lambda value, tone: (
             isinstance(value, float) and abs(1200 * math.log2(value / tone["frequency"])) < 100

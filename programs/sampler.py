@@ -4,19 +4,18 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 Tod Kurt
 # SPDX-License-Identifier: MIT
 
+import adafruit_wave
 import array
-from audiocore import WaveFile
 from audiomixer import Mixer
-from audiospeed import Resampler, SpeedChanger
 import audiotap
 import gc
-import synthio
+import json
 import os
+import synthio
 
 import programs
 from relic_audiodetect.frequency import calculate_frequency
 from relic_audiodetect.note import Note
-import relic_waveform
 from uchameleon import uChameleon
 
 # Constants
@@ -25,22 +24,101 @@ from uchameleon import uChameleon
 BUFFER_SIZE = 1024
 
 DIR = "/samples"
-DEFAULT_ROOT = 440.0  # hz, used for samples without a detectable frequency
+SETTINGS_PATH = DIR + "/samples.json"  # the root, loop and envelope of each sample, by file name
+DEFAULT_ROOT = 440.0  # hz, used for samples without a root or a detectable frequency
+DEFAULT_ENVELOPE = {"attack_time": 0.005, "release_time": 0.2}
 
 MIN_SENSITIVITY = 0.75
 MAX_SENSITIVITY = 1.0
 
+# A sample without a loop is played once, then loops over this many frames of silence
+SILENCE = 64
+
+class Sample:
+    """A ".wav" file loaded into memory to be played by synthio. Playback starts at the beginning of
+    the file, and then repeats the frames from `loop_start` to `loop_end` until the note is released.
+    The end of the loop is crossfaded into the frames before its start, so that the jump back is
+    smooth. The settings of each sample are explained in, and found by, build/loop_samples.py."""
+
+    def __init__(self, path: str, settings: dict):
+        loop_end = settings.get("loop_end")
+        with adafruit_wave.open(path, "rb") as wave:
+            if wave.getsampwidth() != 2:
+                raise ValueError("Only 16-bit samples are supported")
+            channels = wave.getnchannels()
+            frames = min(wave.getnframes(), synthio.waveform_max_length - SILENCE)
+            if loop_end:
+                frames = min(frames, loop_end)  # nothing after the loop is ever played
+            self.sample_rate = wave.getframerate()
+            data = array.array("h", wave.readframes(frames))
+        if channels > 1:
+            data = array.array("h", (data[i] for i in range(0, len(data), channels)))
+
+        if loop_end:
+            self.loop_start = min(max(settings.get("loop_start", 0), 0), len(data) - 2)
+            self.loop_end = len(data)
+            crossfade(data, self.loop_start, self.loop_end, settings.get("crossfade", 0))
+        else:
+            data.extend(array.array("h", [0] * SILENCE))
+            self.loop_start, self.loop_end = len(data) - SILENCE, len(data)
+        self.data = data
+
+        self.root = settings.get("root") or calculate_frequency(data[:4096], self.sample_rate) or DEFAULT_ROOT
+        envelope = DEFAULT_ENVELOPE.copy()
+        envelope.update(settings.get("envelope", {}))
+        self.envelope = synthio.Envelope(**envelope)
+
+    def note(self, frequency: float) -> synthio.Note:
+        """A note that plays the sample at `frequency`."""
+        # synthio plays the whole loop once per cycle of the note's frequency, at the sample rate of
+        # the synthesizer. The frequency that plays the frames at their own rate is the sample rate
+        # of the file divided by the length of the loop.
+        return synthio.Note(
+            frequency=min(frequency / self.root * self.sample_rate / (self.loop_end - self.loop_start), 32767),
+            waveform=self.data,
+            waveform_loop_start=self.loop_start,
+            waveform_loop_end=self.loop_end,
+            envelope=self.envelope,
+        )
+
+def crossfade(data: array.array, start: int, end: int, length: int) -> None:
+    """Fade the end of the loop into the frames before its start, so that the loop continues from
+    its end into its start as it would from the frames before it."""
+    length = min(length, start, end - start)
+    if length < 1:
+        return
+
+    # How alike the two are, from 0 to 1. Audio that is not alike partly cancels out when it is
+    # blended, so it is made louder by as much to keep the level from dipping at every loop.
+    xy = xx = yy = 0.0
+    for i in range(length):
+        x, y = float(data[end - length + i]), float(data[start - length + i])
+        xy += x * y
+        xx += x * x
+        yy += y * y
+    alike = max(xy / ((xx * yy) ** 0.5 + 1), 0.0)
+
+    for i in range(length):
+        position = (i + 1) / (length + 1)
+        gain = ((1 - position) ** 2 + position ** 2 + 2 * alike * (1 - position) * position) ** -0.5
+        j = end - length + i
+        value = (data[j] * (1 - position) + data[start - length + i] * position) * gain
+        data[j] = int(min(max(value, -32768), 32767))
+
 # Read available samples
 def valid_sample(filename: str) -> bool:
     return type(filename) is str and filename and not filename.startswith(".") and not filename.startswith("_") and filename.endswith(".wav")
-SAMPLE_PATHS = tuple([DIR + "/" + x for x in sorted(list(filter(lambda x: valid_sample(x), os.listdir(DIR))))[:4]])
+SAMPLE_FILES = tuple(sorted(list(filter(lambda x: valid_sample(x), os.listdir(DIR))))[:4])
 
-def determine_root(path: str) -> float:
-    return calculate_frequency(*relic_waveform.from_wav(path, max_size=4096)) or DEFAULT_ROOT
-SAMPLE_ROOTS = tuple([determine_root(x) for x in SAMPLE_PATHS])
-gc.collect()  # the analysis grows the heap, give the memory back for the audio buffers
+try:
+    with open(SETTINGS_PATH, "r") as f:
+        SETTINGS = json.load(f)
+except (OSError, ValueError):
+    SETTINGS = {}
 
-SAMPLES = tuple([WaveFile(x) for x in SAMPLE_PATHS])
+SAMPLES = tuple([Sample(DIR + "/" + x, SETTINGS.get(x, {})) for x in SAMPLE_FILES])
+del SETTINGS
+gc.collect()  # loading grows the heap, give the memory back for the audio buffers
 
 # Initialize Hardware
 pedal = uChameleon(
@@ -51,16 +129,21 @@ pedal = uChameleon(
 detect = Note(BUFFER_SIZE, pedal.sample_rate)
 
 # Setup audio objects
-sampler = resampler = None  # will be SpeedChanger & Resampler when a sample is loaded
-
 mixer = Mixer(
-    voice_count=2,  # the sample and the input
+    voice_count=2,  # the synthesizer and the input
     **pedal.audiosample_args,
+)
+
+synth = synthio.Synthesizer(
+    sample_rate=pedal.sample_rate,
+    channel_count=pedal.channel_count,
 )
 
 # Create audio chain
 pedal.play(
-    mixer
+    mixer.play(
+        synth
+    )
 )
 
 # The input is played through a tap, which keeps a copy of it for the frequency detector. It is
@@ -69,41 +152,32 @@ tap = audiotap.Tap(capacity=4 * BUFFER_SIZE / pedal.sample_rate)
 mixer.voice[1].level = 0.0
 mixer.voice[1].play(tap.play(pedal.audio_in))
 
+# Monophonic note handling. Every press is a new note, so that the sample starts from its beginning
+# while the previous note fades out with its release.
+note = None
+note_frequency = None
+def release() -> None:
+    global note, note_frequency
+    if note is not None:
+        synth.release(note)
+        note = note_frequency = None
+def press(frequency: float) -> None:
+    global note, note_frequency
+    release()
+    note, note_frequency = sample.note(frequency), frequency
+    synth.press(note)
+
 # Assign sample
 sample_index = -1
-sample_root = DEFAULT_ROOT
+sample = None
 def set_sample(index: int):
-    global sample_index, sample_root, sampler, resampler
+    global sample_index, sample
     if index != sample_index:
         sample_index = index % len(SAMPLES)
-        sample_root = SAMPLE_ROOTS[sample_index]
-
-        if mixer.voice[0].playing:
-            mixer.stop_voice()
-
-        if sampler is not None:
-            sampler.deinit()
-        sampler = SpeedChanger(SAMPLES[sample_index])
-
-        if resampler is not None:
-            resampler.deinit()
-        resampler = Resampler(sampler)
+        sample = SAMPLES[sample_index]
+        release()
 
 set_sample(0)
-
-# Monophonic note handling
-pressed = False
-def release() -> None:
-    global pressed
-    if pressed and mixer.voice[0].playing:
-        mixer.stop_voice()
-    pressed = False
-def press(frequency: float) -> None:
-    global pressed
-    sampler.rate = frequency / sample_root
-    if not pressed:
-        mixer.play(resampler)
-    pressed = True
 
 # Hold: while the left footswitch is down, a note that ends is kept sounding until it is released
 hold = False
@@ -114,7 +188,7 @@ while True:
     pedal.update()
     programs.update(pedal)
 
-    pedal.leds = (not pedal.bypass) / (1 + (not pressed))
+    pedal.leds = (not pedal.bypass) / (1 + (note is None))
 
     pots = pedal.pots
     pedal.mix, pedal.level = pots[0], pots[2]
