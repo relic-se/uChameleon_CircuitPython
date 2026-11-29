@@ -34,5 +34,5 @@ jobs:
     - name: Run tests
       shell: bash
       run: |
-        pip install pytest
+        pip install pytest numpy
         pytest tests
