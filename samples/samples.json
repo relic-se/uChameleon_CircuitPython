@@ -1,0 +1,27 @@
+{
+    "0_piano.wav": {
+        "root": 261.5,
+        "loop_start": 7114,
+        "loop_end": 8254,
+        "crossfade": 570
+    },
+    "1_cello.wav": {
+        "root": 264.84,
+        "loop_start": 3083,
+        "loop_end": 4040,
+        "crossfade": 478
+    },
+    "2_voice.wav": {
+        "root": 241.63,
+        "loop_start": 4921,
+        "loop_end": 5286,
+        "crossfade": 182,
+        "fixed": true
+    },
+    "3_meow.wav": {
+        "root": 984.81,
+        "loop_start": 12380,
+        "loop_end": 13657,
+        "crossfade": 638
+    }
+}
