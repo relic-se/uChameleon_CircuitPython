@@ -105,6 +105,10 @@ def press(frequency: float) -> None:
         mixer.play(resampler)
     pressed = True
 
+# Hold: while the left footswitch is down, a note that ends is kept sounding until it is released
+hold = False
+held_release = False
+
 buffer = array.array("h", [0] * BUFFER_SIZE)
 while True:
     pedal.update()
@@ -123,6 +127,15 @@ while True:
         if pedal.bypass:
             detect.reset()
             release()
+            held_release = False
+
+    if pedal.left_button.pressed:
+        hold = True
+    elif pedal.left_button.released:
+        hold = False
+        if held_release:
+            held_release = False
+            release()
 
     if not pedal.bypass:
         if tap.overflow:
@@ -132,6 +145,10 @@ while True:
                 tap.readinto(buffer)  # skip to the latest audio if the loop is behind
             state = detect.update(buffer)
             if state is synthio.EnvelopeState.ATTACK:
+                held_release = False
                 press(detect.frequency)
             elif state is synthio.EnvelopeState.RELEASE:
-                release()
+                if hold:
+                    held_release = True
+                else:
+                    release()
