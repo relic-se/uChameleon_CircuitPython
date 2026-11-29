@@ -25,7 +25,7 @@ waveforms = (
     )),
     np.array(np.sin(np.linspace(0, 2 * np.pi, SAMPLE_SIZE, endpoint=False)) * SAMPLE_VOLUME, dtype=np.int16), # Sine
     np.linspace(-SAMPLE_VOLUME, SAMPLE_VOLUME, SAMPLE_SIZE, endpoint=False, dtype=np.int16), # Ramp Up
-    np.linspace(-SAMPLE_VOLUME, SAMPLE_VOLUME, SAMPLE_SIZE, endpoint=False, dtype=np.int16), # Ramp Down
+    np.linspace(SAMPLE_VOLUME, -SAMPLE_VOLUME, SAMPLE_SIZE, endpoint=False, dtype=np.int16), # Ramp Down
     np.concatenate(( # Square
         np.full(SAMPLE_SIZE//2, SAMPLE_VOLUME, dtype=np.int16),
         np.full(SAMPLE_SIZE//2, -SAMPLE_VOLUME, dtype=np.int16)
