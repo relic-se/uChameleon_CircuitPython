@@ -15,6 +15,13 @@ MAX_DEPTH = 2.0  # semitones
 MIN_RATE  = 0.1  # hz
 MAX_RATE  = 8.0  # hz
 
+SPEED_MOD = (
+    1.0,
+    -0.5,
+    3.0,
+    -0.75
+)
+
 # Create Waveforms
 SAMPLE_SIZE = 1024
 SAMPLE_VOLUME = 32767
@@ -78,16 +85,21 @@ def set_waveform(index: int):
             lfo.a.waveform[i] = waveforms[waveform][i]
 set_waveform(0)
 
+mod = False
 while True:
     pedal.update()
     programs.update(pedal)
 
     pots = pedal.pots
-    lfo.a.rate = (pow(pots[0], 2) * (MAX_RATE - MIN_RATE) + MIN_RATE)
+    mod_index = int(not pedal.left_switch.value) | (int(not pedal.right_switch.value) << 1)
+    lfo.a.rate = (pow(pots[0], 2) * (MAX_RATE - MIN_RATE) + MIN_RATE) * (1 + SPEED_MOD[mod_index] * mod)
     set_waveform(round(pots[1] * (len(waveforms) - 1)))
     lfo.b = MAX_DEPTH * pots[2]  # depth
 
-    # TODO: left button and switches
+    if pedal.left_button.pressed:
+        mod = True
+    elif pedal.left_button.released:
+        mod = False
 
     if pedal.right_button.pressed:
         pedal.bypass = not pedal.bypass
