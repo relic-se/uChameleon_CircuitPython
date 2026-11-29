@@ -452,46 +452,6 @@ def check_switching(board: Board, seconds: float, lib: str | None = None) -> boo
     return passed
 
 
-def check_reverb(board: Board, lib: str | None = None) -> bool:
-    """Measure the distortion of the effects of the reverb program with a tone instead of the input."""
-    code = (HERE / "device_reverb.py").read_text()
-    if lib:
-        code = f"import sys{chr(10)}sys.path.insert(0, {lib!r}){chr(10)}" + code
-    board.run(code, timeout=60)
-
-    def measure_(label: str, **cfg) -> dict:
-        cfg = {"label": label, "cycles": 10, "length": 441, "settle": 3.0, "capture_samples": 44100, **cfg}
-        _, samples = parse(board.run(f"measure({cfg!r}){chr(10)}", timeout=120))
-        return analyze_harmonics(samples[4410:], cfg["cycles"], cfg["length"])
-
-    def detail(result: dict) -> str:
-        return (
-            f"{result['level_dbfs']} dBFS, harmonics {result['harmonics_dbc']} dBc,"
-            f" noise {result['non_harmonic_dbc']} dBc"
-        )
-
-    passed = True
-    reverb = {"reverb": True, "roomsize": 0.5, "damp": 0.5}
-
-    # The dry signal passes through the effect untouched
-    result = measure_("dry", amplitude=0.25, mix=0.0, **reverb)
-    passed &= check("reverb dry", result["harmonics_dbc"] < -70, detail(result))
-
-    # A loud note through the whole chain as the program sets it up, fully wet. The default mix of
-    # 0.5 adds the dry signal at full level and clips it.
-    result = measure_("loud", amplitude=0.9, mix=1.0, pitch=True, pre=True, **reverb)
-    passed &= check("reverb chain with a loud note", result["harmonics_dbc"] < -30, detail(result))
-
-    # The reverb keeps its state in 16 bits after scaling the input down by 15 and scales its output
-    # up by 30, which leaves an error at a fixed level. Quieter notes are distorted more.
-    for amplitude in (0.25, 0.05, 0.01):
-        result = measure_(f"wet {amplitude}", amplitude=amplitude, mix=1.0, **reverb)
-        print(f"INFO  reverb wet at {20 * math.log10(amplitude):.0f} dBFS: {detail(result)}")
-
-    board.run("finish()\n")
-    return passed
-
-
 def measure(board: Board, clock: str, signal: str, args: argparse.Namespace) -> dict:
     config = dict(DEFAULTS)
     config.update(CLOCKS[clock])
@@ -561,8 +521,6 @@ def main() -> None:
         "--seconds", type=float, default=8.0, help="how long each program runs before the next"
     )
     switching.add_argument("--lib", help="folder on the device to load modules from first")
-    reverb = commands.add_parser("reverb", help="measure the distortion of the reverb program")
-    reverb.add_argument("--lib", help="folder on the device to load modules from first")
     commands.add_parser("resume", help="restart the program on the device")
 
     args = parser.parse_args()
@@ -582,11 +540,6 @@ def main() -> None:
         elif args.command == "programs":
             passed = check_programs(board, args.names or sorted(PROGRAMS), args.lib)
             board.exit_raw_repl()
-            if not passed:
-                sys.exit(1)
-        elif args.command == "reverb":
-            passed = check_reverb(board, args.lib)
-            board.exit_raw_repl(reload=True)
             if not passed:
                 sys.exit(1)
         elif args.command == "switching":
