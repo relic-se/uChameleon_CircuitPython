@@ -75,6 +75,23 @@ The device ends on the program it started with. `--lib /folder` is used for the 
 only: the programs are reloaded with the modules that are installed. From Git Bash, set
 `MSYS_NO_PATHCONV=1` so that paths on the device such as `/hil` are not changed.
 
+## Reverb distortion
+
+```
+python tests/hil/run.py reverb
+```
+
+Plays a 1 kHz tone through the effects of `programs/reverb.py` instead of the input, fully wet, and
+measures the harmonics and noise of the recording. A reverb does not change the shape of a steady
+tone, so anything else in the recording is distortion.
+
+- The dry signal passes through `Freeverb` with a mix of 0 untouched.
+- A loud note through the chain as the program sets it up does not clip.
+- The wet signal at three input levels is reported only. `Freeverb` of CircuitPython keeps its state
+  in 16 bits after scaling the input down by 15 and scales its output up by 30, which leaves an
+  error at about -70 dBFS whatever the level, so quieter notes and the tails of the reverb are
+  distorted more.
+
 ## Clock configurations
 
 | Name | Codec clock source | System clock |
