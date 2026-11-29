@@ -7,7 +7,9 @@
 import array
 from audiomixer import Mixer
 import audiotap
+import math
 import synthio
+import time
 
 from relic_audiodetect.note import Note
 from synthtools import Patch, SubtractiveSynth
@@ -24,6 +26,18 @@ BUFFER_SIZE = 1024
 
 MIN_SENSITIVITY = 0.75
 MAX_SENSITIVITY = 1.0
+
+# The furthest a note is bent to follow the pitch of the input, in octaves. A frequency that is
+# further from the one of the attack is taken to be the detector finding a harmonic, and ignored.
+MAX_BEND = 0.5
+
+# The bend glides to each new value over the average time between updates of the detector. The time
+# between two updates alternates as the input arrives in blocks, so the average is used: a glide
+# that ends before the next update holds still until then, while one that is cut short by the next
+# update continues from where it is. Each time is weighed by GLIDE_SMOOTHING in the average, and
+# held to MAX_GLIDE seconds so that a loop that was held up does not slow the glides that follow.
+MAX_GLIDE = 0.1
+GLIDE_SMOOTHING = 0.1
 
 # Create synth patches (max 4)
 PATCHES = (
@@ -156,28 +170,55 @@ def set_patch(index: int):
         synth.load_patch(PATCHES[patch_index])
 set_patch(0)
 
-# Monophonic note handling
+# Monophonic note handling. A note starts at the nearest MIDI note of the input, then follows the
+# pitch of the input from there with the pitch bend of the synth.
 active_notenum = None
+active_frequency = None  # the frequency of the input at the attack of the note
+
+# The bend glides from where it is to each new value, so that it does not step at every update of
+# the detector. Its position is a ramp from 0 to 1 that is played once. The pitch bend of the synth
+# is a block input, so the glide is given to it once and then changed in place.
+bend_position = synthio.LFO(waveform=array.array("h", (0, 32767)), rate=1.0, once=True)
+bend = synthio.Math(synthio.MathOperation.CONSTRAINED_LERP, 0.0, 0.0, bend_position)
+synth.pitch_bend(bend)
+def reset_bend() -> None:
+    bend.a = bend.b = 0.0
+def glide_bend(value: float, seconds: float) -> None:
+    bend.a = bend.value
+    bend_position.rate = 1 / seconds
+    bend_position.retrigger()  # the output is `a` until `b` is changed
+    bend.b = value
+
 def note_off() -> None:
     global active_notenum
     if active_notenum is not None:
         synth.note_off(active_notenum)
         active_notenum = None
-def note_on(notenum: int, velocity: float = 1.0) -> None:
-    global active_notenum
+def note_on(notenum: int, frequency: float, velocity: float = 1.0) -> None:
+    global active_notenum, active_frequency
     if notenum != active_notenum:
         note_off()
+        reset_bend()
         synth.note_on(
             notenum,
             velocity=int(min(max(127 * velocity, 1), 127)),
         )
-        active_notenum = notenum
+        active_notenum, active_frequency = notenum, frequency
+def follow(frequency: float|None, seconds: float) -> None:
+    """Bend the note by as much as the input has moved away from the frequency of its attack, over
+    `seconds`."""
+    if active_notenum is not None and frequency:
+        value = math.log(frequency / active_frequency, 2)
+        if abs(value) <= MAX_BEND:
+            glide_bend(value, seconds)
 
 # Hold: while the left footswitch is down, a note that ends is kept sounding until it is released
 hold = False
 held_release = False
 
 buffer = array.array("h", [0] * BUFFER_SIZE)
+last_update = time.monotonic_ns()  # of the detector
+interval = BUFFER_SIZE / pedal.sample_rate  # the average time between updates, in seconds
 while True:
     pedal.update()
     programs.update(pedal)
@@ -212,12 +253,16 @@ while True:
             while tap.available >= BUFFER_SIZE:
                 tap.readinto(buffer)  # skip to the latest audio if the loop is behind
             state = detect.update(buffer)
-            # TODO: Control bend with sustain state
+            now = time.monotonic_ns()
+            interval += (min((now - last_update) / 1e9, MAX_GLIDE) - interval) * GLIDE_SMOOTHING
+            last_update = now
             if state is synthio.EnvelopeState.ATTACK:
                 held_release = False
-                note_on(detect.notenum, min(detect.level / VELOCITY_LEVEL, 1.0))
+                note_on(detect.notenum, detect.frequency, min(detect.level / VELOCITY_LEVEL, 1.0))
             elif state is synthio.EnvelopeState.RELEASE:
                 if hold:
                     held_release = True
                 else:
                     note_off()
+            elif detect.active:
+                follow(detect.frequency, interval)

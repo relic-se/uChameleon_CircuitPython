@@ -10,8 +10,10 @@ from audiomixer import Mixer
 import audiotap
 import gc
 import json
+import math
 import os
 import synthio
+import time
 
 import programs
 from relic_audiodetect.frequency import calculate_frequency
@@ -30,6 +32,18 @@ DEFAULT_ENVELOPE = {"attack_time": 0.005, "release_time": 0.2}
 
 MIN_SENSITIVITY = 0.75
 MAX_SENSITIVITY = 1.0
+
+# The furthest a note is bent to follow the pitch of the input, in octaves. A frequency that is
+# further from the one of the attack is taken to be the detector finding a harmonic, and ignored.
+MAX_BEND = 0.5
+
+# The bend glides to each new value over the average time between updates of the detector. The time
+# between two updates alternates as the input arrives in blocks, so the average is used: a glide
+# that ends before the next update holds still until then, while one that is cut short by the next
+# update continues from where it is. Each time is weighed by GLIDE_SMOOTHING in the average, and
+# held to MAX_GLIDE seconds so that a loop that was held up does not slow the glides that follow.
+MAX_GLIDE = 0.1
+GLIDE_SMOOTHING = 0.1
 
 # A sample without a loop is played once, then loops over this many frames of silence
 SILENCE = 64
@@ -159,13 +173,36 @@ note_frequency = None
 def release() -> None:
     global note, note_frequency
     if note is not None:
+        note.bend = bend.value  # the next note resets the bend, the release keeps the pitch it has
         synth.release(note)
         note = note_frequency = None
 def press(frequency: float) -> None:
     global note, note_frequency
     release()
+    reset_bend()
     note, note_frequency = sample.note(frequency), frequency
+    note.bend = bend
     synth.press(note)
+def follow(frequency: float|None, seconds: float) -> None:
+    """Bend the note by as much as the input has moved away from the frequency of its attack, over
+    `seconds`."""
+    if note is not None and frequency:
+        value = math.log(frequency / note_frequency, 2)
+        if abs(value) <= MAX_BEND:
+            glide_bend(value, seconds)
+
+# The bend glides from where it is to each new value, so that it does not step at every update of
+# the detector. Its position is a ramp from 0 to 1 that is played once.
+bend_position = synthio.LFO(waveform=array.array("h", (0, 32767)), rate=1.0, once=True)
+bend = synthio.Math(synthio.MathOperation.CONSTRAINED_LERP, 0.0, 0.0, bend_position)
+synth.blocks.append(bend)  # keeps its value current when no note uses it
+def reset_bend() -> None:
+    bend.a = bend.b = 0.0
+def glide_bend(value: float, seconds: float) -> None:
+    bend.a = bend.value
+    bend_position.rate = 1 / seconds
+    bend_position.retrigger()  # the output is `a` until `b` is changed
+    bend.b = value
 
 # Assign sample
 sample_index = -1
@@ -184,6 +221,8 @@ hold = False
 held_release = False
 
 buffer = array.array("h", [0] * BUFFER_SIZE)
+last_update = time.monotonic_ns()  # of the detector
+interval = BUFFER_SIZE / pedal.sample_rate  # the average time between updates, in seconds
 while True:
     pedal.update()
     programs.update(pedal)
@@ -218,6 +257,9 @@ while True:
             while tap.available >= BUFFER_SIZE:
                 tap.readinto(buffer)  # skip to the latest audio if the loop is behind
             state = detect.update(buffer)
+            now = time.monotonic_ns()
+            interval += (min((now - last_update) / 1e9, MAX_GLIDE) - interval) * GLIDE_SMOOTHING
+            last_update = now
             if state is synthio.EnvelopeState.ATTACK:
                 held_release = False
                 press(detect.frequency)
@@ -226,3 +268,5 @@ while True:
                     held_release = True
                 else:
                     release()
+            elif detect.active:
+                follow(detect.frequency, interval)

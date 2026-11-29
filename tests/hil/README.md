@@ -56,6 +56,11 @@ A program is played at a level of 0, so that it only hears the tones through the
 it does is read from its global names: the note that the tuner shows, the note that the synth plays
 and the frequency that the sampler plays at.
 
+The synth and the sampler also get a tone that steps from 440 Hz to 470 Hz while it is held. They
+must bend the note they play by as much, within 10 cents, without starting a new note. The glide
+of the bend is not checked: its value is only computed when the mixer asks for audio, about every
+23 ms, which is as long as a glide.
+
 ## Switching programs
 
 ```
