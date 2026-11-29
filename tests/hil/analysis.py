@@ -87,6 +87,35 @@ def analyze_silence(samples: np.ndarray) -> dict:
     }
 
 
+def analyze_sustain(samples: np.ndarray, sample_rate: float, frequency: float) -> dict:
+    """Measure a recording of a held note that may repeat a loop.
+
+    A note that keeps sounding has an even level. A loop that is not smooth leaves a dip in the
+    level or a click, a step between samples that is larger than the steps of the note itself.
+    """
+    x = samples.astype(np.float64)
+    x -= np.mean(x)
+
+    window = int(sample_rate) // 20  # 50 ms
+    count = len(x) // window * window
+    levels = np.sqrt(np.mean(x[:count].reshape(-1, window) ** 2, axis=1)) / 32768
+
+    # The pitch is the strongest partial within a few semitones of the note
+    spectrum = np.abs(np.fft.rfft(x * np.hanning(len(x))))
+    frequencies = np.fft.rfftfreq(len(x), 1 / sample_rate)
+    band = (frequencies > frequency * 0.75) & (frequencies < frequency * 1.33)
+    found = float(frequencies[band][np.argmax(spectrum[band])])
+
+    steps = np.abs(np.diff(x))
+    return {
+        "level_min_dbfs": round(_db(float(levels.min())), 1),
+        "level_max_dbfs": round(_db(float(levels.max())), 1),
+        "frequency": round(found, 1),
+        "cents": round(1200 * math.log2(found / frequency), 1),
+        "click_ratio": round(float(steps.max() / (np.percentile(steps, 99) + 1)), 2),
+    }
+
+
 def analyze_harmonics(samples: np.ndarray, cycles: int, length: int) -> dict:
     """Split a recording of a distorted tone into its harmonics and everything else.
 

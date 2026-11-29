@@ -21,7 +21,7 @@ import numpy as np
 import serial
 from serial.tools import list_ports
 
-from analysis import analyze_harmonics, analyze_silence, analyze_tone
+from analysis import analyze_harmonics, analyze_silence, analyze_sustain, analyze_tone
 
 HERE = Path(__file__).parent
 USB_VENDORS = (0x239A, 0x2E8A)  # Adafruit, Raspberry Pi
@@ -65,6 +65,11 @@ PROGRAM_TONES = (
 )
 PROGRAM_TONE_SECONDS = 0.6
 PROGRAM_SILENCE_SECONDS = 0.5
+
+# The note that each sample of the sampler is held at, and how long it is recorded for once its loop
+# has started
+SAMPLER_FREQUENCY = 220.0
+SAMPLER_SECONDS = 1.0  # longer recordings do not fit in memory next to the samples
 
 # Programs that listen to the input. `watch` is evaluated with the global names of the program.
 # Its value is compared with a tone at the start of the tone ("attack") or at its end ("held"),
@@ -452,6 +457,60 @@ def check_switching(board: Board, seconds: float, lib: str | None = None) -> boo
     return passed
 
 
+def check_sampler(board: Board, samples: str, lib: str | None = None) -> bool:
+    """Hold a note of each sample of the sampler program and check that it keeps sounding smoothly."""
+    source = (HERE.parent.parent / "programs" / "sampler.py").read_text(encoding="utf-8")
+    # Only the part that loads the samples, from the folder that is checked
+    source = source[: source.index("# Initialize Hardware")]
+    source = source.replace('DIR = "/samples"', f"DIR = {samples!r}")
+    code = (HERE / "device_sampler.py").read_text()
+    if lib:
+        code = f"import sys{chr(10)}sys.path.insert(0, {lib!r}){chr(10)}" + code
+    sample_rate = DEFAULTS["sample_rate"]
+    board.run(f"SAMPLER_SOURCE = {source!r}{chr(10)}CAPTURE_SAMPLES = {int(SAMPLER_SECONDS * sample_rate)}{chr(10)}")
+    output = board.run(code, timeout=120)
+    load = json.loads(next(x for x in output.splitlines() if x.startswith("HIL-LOAD "))[9:])
+    print(
+        f"INFO  sampler: loaded {len(load['samples'])} samples from {samples} in"
+        f" {load['seconds']:.2f} s, {load['bytes'] / 1024:.0f} KiB, {load['free'] / 1024:.0f} KiB free"
+    )
+
+    passed = True
+    for index, sample in enumerate(load["samples"]):
+        name = sample["name"]
+        # The part before the loop is played once, more slowly for a note below the root. The note
+        # is recorded once the loop has started.
+        intro = sample["loop_start"] / sample["sample_rate"] * sample["root"] / SAMPLER_FREQUENCY
+        held = intro + 0.3
+        cfg = {
+            "label": name,
+            "index": index,
+            "frequency": SAMPLER_FREQUENCY,
+            "held": held,
+        }
+        _, recording = parse(board.run(f"measure({cfg!r}){chr(10)}", timeout=120))
+        result = analyze_sustain(recording, sample_rate, SAMPLER_FREQUENCY)
+        low, high = result["level_min_dbfs"], result["level_max_dbfs"]
+        passed &= check(
+            f"sampler {name} sustains",
+            low > -40 and high - low < 3,
+            f"{low} to {high} dBFS from {held:.1f} s after the press, loop from {intro:.1f} s",
+        )
+        passed &= check(
+            f"sampler {name} pitch",
+            abs(result["cents"]) < 30,
+            f"{result['frequency']} Hz, {result['cents']:+} cents from {SAMPLER_FREQUENCY:.0f} Hz",
+        )
+        passed &= check(
+            f"sampler {name} no clicks",
+            result["click_ratio"] < 2,
+            f"largest step {result['click_ratio']}x the 99th percentile",
+        )
+
+    board.run("finish()\n")
+    return passed
+
+
 def check_reverb(board: Board, lib: str | None = None) -> bool:
     """Measure the distortion of the effects of the reverb program with a tone instead of the input."""
     code = (HERE / "device_reverb.py").read_text()
@@ -561,6 +620,9 @@ def main() -> None:
         "--seconds", type=float, default=8.0, help="how long each program runs before the next"
     )
     switching.add_argument("--lib", help="folder on the device to load modules from first")
+    sampler = commands.add_parser("sampler", help="check that the samples of the sampler loop smoothly")
+    sampler.add_argument("--samples", default="/samples", help="folder on the device to load samples from")
+    sampler.add_argument("--lib", help="folder on the device to load modules from first")
     reverb = commands.add_parser("reverb", help="measure the distortion of the reverb program")
     reverb.add_argument("--lib", help="folder on the device to load modules from first")
     commands.add_parser("resume", help="restart the program on the device")
@@ -582,6 +644,11 @@ def main() -> None:
         elif args.command == "programs":
             passed = check_programs(board, args.names or sorted(PROGRAMS), args.lib)
             board.exit_raw_repl()
+            if not passed:
+                sys.exit(1)
+        elif args.command == "sampler":
+            passed = check_sampler(board, args.samples, args.lib)
+            board.exit_raw_repl(reload=True)
             if not passed:
                 sys.exit(1)
         elif args.command == "reverb":

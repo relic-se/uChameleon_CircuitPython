@@ -75,6 +75,35 @@ The device ends on the program it started with. `--lib /folder` is used for the 
 only: the programs are reloaded with the modules that are installed. From Git Bash, set
 `MSYS_NO_PATHCONV=1` so that paths on the device such as `/hil` are not changed.
 
+## Sampler loops
+
+```
+python tests/hil/run.py sampler
+```
+
+Loads the samples with the code of `programs/sampler.py` and holds a note of each at 220 Hz through
+the output. Each note is recorded for 1 s once its loop has started, and checked for:
+
+- An even level, within 3 dB and above -40 dBFS, so the note keeps sounding and does not dip at
+  the loop.
+- Its pitch, within 30 cents of 220 Hz.
+- No clicks: the largest step between two samples is less than twice the 99th percentile of the
+  steps.
+
+A sample without a loop in `samples.json` is played once and fails the check. The time and memory
+that loading the samples takes is reported. The part of a sample before its
+loop is played once, more slowly for a note below the root of the sample, so a note can take a few
+seconds to reach its loop.
+
+The samples are loaded from `/samples` on the device, with their settings from
+`/samples/samples.json`. To check the samples of this repository without installing them, upload
+them to another folder and load them from there (from Git Bash, set `MSYS_NO_PATHCONV=1` first):
+
+```
+for f in samples/*; do python tests/hil/run.py upload "$f" "/hil/samples/${f#samples/}"; done
+python tests/hil/run.py sampler --samples /hil/samples
+```
+
 ## Reverb distortion
 
 ```
