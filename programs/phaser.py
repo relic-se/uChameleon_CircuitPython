@@ -22,6 +22,10 @@ MAX_RATE         = 4.0  # hz
 MIN_FEEDBACK     = 0.5
 MAX_FEEDBACK     = 1.0
 
+# Left switch is the high bit, so the switches select 8 / 16 / 24 / 32 stages in binary order
+def stage_count() -> int:
+    return (((int(not pedal.left_switch.value) << 1) | int(not pedal.right_switch.value)) + 1) * STAGES_INCREMENT
+
 # Initialize Hardware
 pedal = uChameleon(
     mix=1.0,
@@ -34,7 +38,7 @@ lfo = synthio.LFO(
 
 effect = Phaser(
     frequency=lfo,
-    stages=((int(not pedal.left_switch.value) | (int(not pedal.right_switch.value) << 1)) + 1) * STAGES_INCREMENT,
+    stages=stage_count(),
     mix=1.0,
 
     **pedal.audiosample_args,
@@ -67,7 +71,7 @@ while True:
     effect.feedback = pots[2] * (MAX_FEEDBACK - MIN_FEEDBACK) + MIN_FEEDBACK
     
     if pedal.left_switch.rose or pedal.left_switch.fell or pedal.right_switch.rose or pedal.right_switch.fell:
-        effect.stages = ((int(not pedal.left_switch.value) | (int(not pedal.right_switch.value) << 1)) + 1) * STAGES_INCREMENT
+        effect.stages = stage_count()
 
     if pedal.left_button.pressed:
         now = time.monotonic()
