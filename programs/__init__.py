@@ -92,10 +92,11 @@ def load_next(save: bool = True) -> None:
     load(get_next(), save)
 
 _first_update = True
+_armed = False
 _left_long_press = False
 _right_long_press = False
 def update(device: uChameleon) -> None:
-    global _first_update, _left_long_press, _right_long_press
+    global _first_update, _armed, _left_long_press, _right_long_press
 
     if _first_update:
         _first_update = False
@@ -105,7 +106,15 @@ def update(device: uChameleon) -> None:
             time.sleep(0.2)
             device.leds = False
             time.sleep(0.2)
-    
+
+    if not _armed:
+        # The footswitches are usually still held from the long press that loaded this program. A
+        # button that is held when it is created reports a long press once it has been held for the
+        # long press duration, which would load the next program again. Wait until both are let go.
+        if any(button.value == button.value_when_pressed for button in (device.left_button, device.right_button)):
+            return
+        _armed = True
+
     if device.left_button.long_press:
         _left_long_press = True
     elif device.left_button.released:

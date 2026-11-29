@@ -170,6 +170,27 @@ class Board:
             raise RuntimeError(error.decode(errors="replace"))
         return output.decode(errors="replace")
 
+    def read_for(self, seconds: float) -> str:
+        """Everything the device writes in a period of time."""
+        deadline = time.monotonic() + seconds
+        data = bytes(self._pending)
+        self._pending.clear()
+        while time.monotonic() < deadline:
+            data += self._serial.read(max(self._serial.in_waiting, 1))
+        return data.decode(errors="replace")
+
+    def load_next_program(self, seconds: float) -> tuple[str, str]:
+        """Switch to the next program the way the footswitches do, which reloads the device, and
+        stop it again after it ran for a while. Returns what was written while it ran and after it
+        was stopped. A reload only starts the program from the normal REPL, not the raw REPL."""
+        self._serial.write(b"\x02")
+        self.read_for(0.5)
+        self._serial.write(b"import programs; programs.load_next()\r")
+        running = self.read_for(seconds)
+        self._serial.write(b"\x03")
+        stopped = self.read_for(1.0)
+        return running, stopped
+
     def upload(self, local: Path, remote: str) -> None:
         """Write a file to the device. Only works while the USB drive is disabled by boot.py."""
         self.run(
@@ -372,6 +393,65 @@ def check_programs(board: Board, names: list, lib: str | None = None) -> bool:
     return passed
 
 
+def check_switching(board: Board, seconds: float, lib: str | None = None) -> bool:
+    """Switch through all programs that are installed on the device and check the footswitches."""
+    prefix = f"import sys{chr(10)}sys.path.insert(0, {lib!r}){chr(10)}" if lib else ""
+    passed = True
+
+    # Footswitches that are still held from the switch must not switch again once the next program
+    # is running, but holding them again after letting go must.
+    schedule = [[1.5, True], [0.3, False], [1.0, True], [0.3, False]]
+    board.run(prefix + (HERE / "device_switching.py").read_text())
+    result, _ = parse(board.run(f"held_footswitches({{'schedule': {schedule!r}}}){chr(10)}", timeout=30))
+    counts = result["counts"]
+    passed &= check(
+        "footswitches held from the switch",
+        counts[0] == 0,
+        f"{counts[0]} switches while held for {schedule[0][0]} s after the program started, expected 0",
+    )
+    passed &= check(
+        "footswitches held again",
+        counts[2] > 0,
+        f"{'switched' if counts[2] else 'did not switch'} when held again after letting go",
+    )
+
+    # Every program must be loaded in turn and still be running after a while. A program that stops
+    # with an error would be left behind by the next switch of the footswitches, which is easily
+    # mistaken for having been skipped.
+    board.enter_raw_repl()
+    programs_ = json.loads(board.run(prefix + "import json, programs\nprint(json.dumps(programs.get_all()))\n"))
+    first = board.run(prefix + "import programs\nprint(programs.get_current())\n").strip()
+    for _ in programs_:
+        board.enter_raw_repl()
+        current, expected = json.loads(
+            board.run(prefix + "import json, programs\nprint(json.dumps([programs.get_current(), programs.get_next()]))\n")
+        )
+        running, stopped = board.load_next_program(seconds)
+        board.enter_raw_repl()
+        saved = board.run("import os\nprint(os.getenv('PROGRAM'))\n").strip()
+
+        loaded = f"/programs/{expected} output:" in running
+        failed = "Traceback" in running or "Code done running" in running
+        problems = []
+        if not loaded:
+            problems.append("was not loaded")
+        if failed:
+            lines = [line for line in running.splitlines() if line.strip()]
+            problems.append("stopped: " + " | ".join(lines[-4:]))
+        elif "KeyboardInterrupt" not in stopped:
+            problems.append("was not running")
+        if saved != expected:
+            problems.append(f"saved as {saved!r}")
+        passed &= check(
+            f"switch {current} -> {expected}",
+            not problems,
+            "; ".join(problems) or f"running after {seconds:.0f} s",
+        )
+    last = board.run("import programs\nprint(programs.get_current())\n").strip()
+    passed &= check("switched back to the first program", last == first, f"{last}, expected {first}")
+    return passed
+
+
 def measure(board: Board, clock: str, signal: str, args: argparse.Namespace) -> dict:
     config = dict(DEFAULTS)
     config.update(CLOCKS[clock])
@@ -434,6 +514,13 @@ def main() -> None:
     )
     check_programs_.add_argument("names", nargs="*", choices=[[], *sorted(PROGRAMS)])
     check_programs_.add_argument("--lib", help="folder on the device to load modules from first")
+    switching = commands.add_parser(
+        "switching", help="switch through all programs on the device and check the footswitches"
+    )
+    switching.add_argument(
+        "--seconds", type=float, default=8.0, help="how long each program runs before the next"
+    )
+    switching.add_argument("--lib", help="folder on the device to load modules from first")
     commands.add_parser("resume", help="restart the program on the device")
 
     args = parser.parse_args()
@@ -453,6 +540,11 @@ def main() -> None:
         elif args.command == "programs":
             passed = check_programs(board, args.names or sorted(PROGRAMS), args.lib)
             board.exit_raw_repl()
+            if not passed:
+                sys.exit(1)
+        elif args.command == "switching":
+            passed = check_switching(board, args.seconds, args.lib)
+            board.exit_raw_repl(reload=True)
             if not passed:
                 sys.exit(1)
         else:
