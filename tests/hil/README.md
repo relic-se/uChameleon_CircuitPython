@@ -56,6 +56,25 @@ A program is played at a level of 0, so that it only hears the tones through the
 it does is read from its global names: the note that the tuner shows, the note that the synth plays
 and the frequency that the sampler plays at.
 
+## Switching programs
+
+```
+python tests/hil/run.py switching
+```
+
+Checks switching between the programs that are installed on the device:
+
+- Footswitches that are still held from the long press that loaded a program do not load the next
+  program again once it is running, but holding both again after letting go does. The footswitches
+  are replaced by buttons that are held from the check, using the debouncer library on the device.
+- Every program is loaded in turn with `programs.load_next()`, as holding both footswitches does,
+  is saved as the current program and is still running after `--seconds` (8 s by default). A
+  program that stopped with an error is reported with the end of its output.
+
+The device ends on the program it started with. `--lib /folder` is used for the footswitch check
+only: the programs are reloaded with the modules that are installed. From Git Bash, set
+`MSYS_NO_PATHCONV=1` so that paths on the device such as `/hil` are not changed.
+
 ## Reverb distortion
 
 ```
