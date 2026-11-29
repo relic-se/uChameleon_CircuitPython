@@ -43,6 +43,9 @@ effect_reverb = Freeverb(
         Biquad(FilterMode.HIGH_PASS, 200),
     ),
     post_filter=None if pedal.left_switch.value else lpf,
+    # Wet only: the codec mixes in the dry signal. The default mix of 0.5 also plays a delayed copy
+    # of the dry signal at full level next to the reverb, which clips loud notes.
+    mix=1.0,
 
     buffer_size=BUFFER_SIZE,
     **pedal.audiosample_args,
