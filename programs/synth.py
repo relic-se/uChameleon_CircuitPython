@@ -173,6 +173,10 @@ def note_on(notenum: int, velocity: float = 1.0) -> None:
         )
         active_notenum = notenum
 
+# Hold: while the left footswitch is down, a note that ends is kept sounding until it is released
+hold = False
+held_release = False
+
 buffer = array.array("h", [0] * BUFFER_SIZE)
 while True:
     pedal.update()
@@ -191,6 +195,15 @@ while True:
         if pedal.bypass:
             detect.reset()
             note_off()
+            held_release = False
+
+    if pedal.left_button.pressed:
+        hold = True
+    elif pedal.left_button.released:
+        hold = False
+        if held_release:
+            held_release = False
+            note_off()
 
     if not pedal.bypass:
         if tap.overflow:
@@ -201,6 +214,10 @@ while True:
             state = detect.update(buffer)
             # TODO: Control bend with sustain state
             if state is synthio.EnvelopeState.ATTACK:
+                held_release = False
                 note_on(detect.notenum, min(detect.level / VELOCITY_LEVEL, 1.0))
             elif state is synthio.EnvelopeState.RELEASE:
-                note_off()
+                if hold:
+                    held_release = True
+                else:
+                    note_off()
