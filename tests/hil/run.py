@@ -310,6 +310,7 @@ def firmware(board: Board, lib: str | None = None) -> bool:
         "drive": 0.5,
         "output_filter": 12000,
         "capture_samples": 44100,
+        "antialias": True,
     }
     for input_filter in (0, 40):
         config["input_filter"] = input_filter
@@ -323,6 +324,12 @@ def firmware(board: Board, lib: str | None = None) -> bool:
             passed &= check("distortion with input filter", result["even_harmonics_dbc"] < -55, detail)
         else:
             print(f"INFO  distortion without input filter: {detail}")
+
+    # The same without anti-aliasing, for comparison: the aliasing is about 20 dB higher
+    config["antialias"] = False
+    _, samples = parse(board.run(f"distortion({config!r})\n", timeout=90))
+    result = analyze_harmonics(samples[4410:], config["cycles"], config["length"])
+    print(f"INFO  distortion without anti-aliasing: aliasing and noise {result['non_harmonic_dbc']} dBc")
 
     board.run("finish()\n")
     return passed
