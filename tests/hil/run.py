@@ -66,6 +66,14 @@ PROGRAM_TONES = (
 PROGRAM_TONE_SECONDS = 0.6
 PROGRAM_SILENCE_SECONDS = 0.5
 
+# A held tone that moves from the first frequency to the second without a gap, which the programs
+# that follow the pitch of the input must bend the note to, without starting a new one
+BEND_TONES = (
+    {"cycles": 44, "frequency": 440.0},
+    {"cycles": 47, "frequency": 470.0},
+)
+BEND_CENTS = 10  # how far the bend may be from the step between the tones
+
 # The note that each sample of the sampler is held at, and how long it is recorded for once its loop
 # has started
 SAMPLER_FREQUENCY = 220.0
@@ -98,6 +106,7 @@ PROGRAMS = {
         "when": "attack",
         "expected": lambda value, tone: value == tone["midi"],
         "describe": lambda tone: f"MIDI note {tone['midi']}",
+        "bend": "bend",  # in octaves
     },
     "sampler": {
         "path": "programs/sampler.py",
@@ -108,6 +117,7 @@ PROGRAMS = {
             isinstance(value, float) and abs(1200 * math.log2(value / tone["frequency"])) < 100
         ),
         "describe": lambda tone: f"{tone['frequency']:.0f} Hz within a semitone",
+        "bend": "note.bend if note is not None else None",
     },
 }
 
@@ -327,6 +337,66 @@ def value_at(log: list, seconds: float):
     return value
 
 
+def run_program(board: Board, code: str, name: str, schedule: list, duration: float, watch: list) -> dict:
+    """Run a program on the device while the tones of `schedule` are played to its input. `watch`
+    is a list of [name, expression], and each change of a value is logged as [seconds, name, value]."""
+    program = PROGRAMS[name]
+    source = (HERE.parent.parent / program["path"]).read_text(encoding="utf-8")
+    config = {
+        "name": name,
+        "sample_rate": 44100,
+        "length": 4410,
+        "amplitude": 0.5,
+        "schedule": schedule,
+        "duration": duration,
+        "pots": program["pots"],
+        "watch": watch,
+    }
+    # Each program gets a new interpreter, as it does when the pedal starts it
+    board.exit_raw_repl()
+    board.enter_raw_repl()
+    board.run(code, timeout=60)
+    board.run(f"SOURCE = {source!r}{chr(10)}")
+    result, _ = parse(board.run(f"run_program(SOURCE, {config!r}){chr(10)}", timeout=120))
+    board.run("finish()\n")
+    return result
+
+
+def check_bend(board: Board, code: str, name: str) -> bool:
+    """Hold a tone that moves to another frequency without a gap, and check that the program bends
+    the note it plays by as much, without starting a new note."""
+    program = PROGRAMS[name]
+    start = PROGRAM_SILENCE_SECONDS
+    step = start + PROGRAM_TONE_SECONDS
+    stop = step + PROGRAM_TONE_SECONDS
+    schedule = [[start, BEND_TONES[0]["cycles"]], [step, BEND_TONES[1]["cycles"]], [stop, None]]
+    watch = [["note", program["watch"]], ["bend", program["bend"]]]
+    result = run_program(board, code, name, schedule, stop + PROGRAM_SILENCE_SECONDS, watch)
+    if result["error"]:
+        return check(f"{name} bend runs", False, result["error"])
+
+    notes = [entry for entry in result["log"] if entry[1] == "note"]
+    bends = [entry for entry in result["log"] if entry[1] == "bend"]
+    expected = math.log2(BEND_TONES[1]["frequency"] / BEND_TONES[0]["frequency"])
+    passed = True
+    for moment, seconds, target in (("before the step", step, 0.0), ("after the step", stop, expected)):
+        value = value_at(bends, seconds - 0.01)
+        cents = 1200 * (value - target) if isinstance(value, float) else None
+        shown = f"{1200 * value:+.1f} cents" if isinstance(value, float) else repr(value)
+        passed &= check(
+            f"{name} bend {moment}",
+            cents is not None and abs(cents) <= BEND_CENTS,
+            f"{shown}, expected {1200 * target:+.1f} within {BEND_CENTS} cents",
+        )
+    started = [v for t, _, v in notes if start <= t < stop and v not in (None, False)]
+    passed &= check(
+        f"{name} bend keeps the note",
+        len(started) == 1,
+        f"{len(started)} notes started during the tone, expected 1",
+    )
+    return passed
+
+
 def check_programs(board: Board, names: list, lib: str | None = None) -> bool:
     """Run programs from this repository on the device and check how they react to tones."""
     code = (HERE / "device_programs.py").read_text()
@@ -344,24 +414,7 @@ def check_programs(board: Board, names: list, lib: str | None = None) -> bool:
     passed = True
     for name in names:
         program = PROGRAMS[name]
-        source = (HERE.parent.parent / program["path"]).read_text(encoding="utf-8")
-        config = {
-            "name": name,
-            "sample_rate": 44100,
-            "length": 4410,
-            "amplitude": 0.5,
-            "schedule": schedule,
-            "duration": seconds,
-            "pots": program["pots"],
-            "watch": [["value", program["watch"]]],
-        }
-        # Each program gets a new interpreter, as it does when the pedal starts it
-        board.exit_raw_repl()
-        board.enter_raw_repl()
-        board.run(code, timeout=60)
-        board.run(f"SOURCE = {source!r}{chr(10)}")
-        result, _ = parse(board.run(f"run_program(SOURCE, {config!r}){chr(10)}", timeout=120))
-        board.run("finish()\n")
+        result = run_program(board, code, name, schedule, seconds, [["value", program["watch"]]])
         if result["error"]:
             passed &= check(f"{name} runs", False, result["error"])
             continue
@@ -394,6 +447,9 @@ def check_programs(board: Board, names: list, lib: str | None = None) -> bool:
             f"INFO  {name}: {result['loop_ms']:.1f} ms per loop, {result['worst_loop_ms']:.1f} ms at"
             f" worst, input {'dropped audio' if overflow else 'not dropped'}"
         )
+
+        if "bend" in program:
+            passed &= check_bend(board, code, name)
 
     return passed
 

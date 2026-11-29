@@ -10,6 +10,7 @@ from audiomixer import Mixer
 import audiotap
 import gc
 import json
+import math
 import os
 import synthio
 
@@ -30,6 +31,10 @@ DEFAULT_ENVELOPE = {"attack_time": 0.005, "release_time": 0.2}
 
 MIN_SENSITIVITY = 0.75
 MAX_SENSITIVITY = 1.0
+
+# The furthest a note is bent to follow the pitch of the input, in octaves. A frequency that is
+# further from the one of the attack is taken to be the detector finding a harmonic, and ignored.
+MAX_BEND = 0.5
 
 # A sample without a loop is played once, then loops over this many frames of silence
 SILENCE = 64
@@ -166,6 +171,12 @@ def press(frequency: float) -> None:
     release()
     note, note_frequency = sample.note(frequency), frequency
     synth.press(note)
+def follow(frequency: float|None) -> None:
+    """Bend the note by as much as the input has moved away from the frequency of its attack."""
+    if note is not None and frequency:
+        bend = math.log(frequency / note_frequency, 2)
+        if abs(bend) <= MAX_BEND:
+            note.bend = bend
 
 # Assign sample
 sample_index = -1
@@ -226,3 +237,5 @@ while True:
                     held_release = True
                 else:
                     release()
+            elif detect.active:
+                follow(detect.frequency)

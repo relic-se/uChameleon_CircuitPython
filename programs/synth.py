@@ -7,6 +7,7 @@
 import array
 from audiomixer import Mixer
 import audiotap
+import math
 import synthio
 
 from relic_audiodetect.note import Note
@@ -24,6 +25,10 @@ BUFFER_SIZE = 1024
 
 MIN_SENSITIVITY = 0.75
 MAX_SENSITIVITY = 1.0
+
+# The furthest a note is bent to follow the pitch of the input, in octaves. A frequency that is
+# further from the one of the attack is taken to be the detector finding a harmonic, and ignored.
+MAX_BEND = 0.5
 
 # Create synth patches (max 4)
 PATCHES = (
@@ -156,22 +161,37 @@ def set_patch(index: int):
         synth.load_patch(PATCHES[patch_index])
 set_patch(0)
 
-# Monophonic note handling
+# Monophonic note handling. A note starts at the nearest MIDI note of the input, then follows the
+# pitch of the input from there with the pitch bend of the synth.
 active_notenum = None
+active_frequency = None  # the frequency of the input at the attack of the note
+bend = 0.0
+def set_bend(value: float) -> None:
+    global bend
+    if value != bend:
+        synth.pitch_bend(value)
+        bend = value
 def note_off() -> None:
     global active_notenum
     if active_notenum is not None:
         synth.note_off(active_notenum)
         active_notenum = None
-def note_on(notenum: int, velocity: float = 1.0) -> None:
-    global active_notenum
+def note_on(notenum: int, frequency: float, velocity: float = 1.0) -> None:
+    global active_notenum, active_frequency
     if notenum != active_notenum:
         note_off()
+        set_bend(0.0)
         synth.note_on(
             notenum,
             velocity=int(min(max(127 * velocity, 1), 127)),
         )
-        active_notenum = notenum
+        active_notenum, active_frequency = notenum, frequency
+def follow(frequency: float|None) -> None:
+    """Bend the note by as much as the input has moved away from the frequency of its attack."""
+    if active_notenum is not None and frequency:
+        value = math.log(frequency / active_frequency, 2)
+        if abs(value) <= MAX_BEND:
+            set_bend(value)
 
 # Hold: while the left footswitch is down, a note that ends is kept sounding until it is released
 hold = False
@@ -212,12 +232,13 @@ while True:
             while tap.available >= BUFFER_SIZE:
                 tap.readinto(buffer)  # skip to the latest audio if the loop is behind
             state = detect.update(buffer)
-            # TODO: Control bend with sustain state
             if state is synthio.EnvelopeState.ATTACK:
                 held_release = False
-                note_on(detect.notenum, min(detect.level / VELOCITY_LEVEL, 1.0))
+                note_on(detect.notenum, detect.frequency, min(detect.level / VELOCITY_LEVEL, 1.0))
             elif state is synthio.EnvelopeState.RELEASE:
                 if hold:
                     held_release = True
                 else:
                     note_off()
+            elif detect.active:
+                follow(detect.frequency)
