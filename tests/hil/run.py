@@ -106,7 +106,7 @@ PROGRAMS = {
         "when": "attack",
         "expected": lambda value, tone: value == tone["midi"],
         "describe": lambda tone: f"MIDI note {tone['midi']}",
-        "bend": "bend",  # in octaves
+        "bend": "round(bend.value, 4)",  # in octaves
     },
     "sampler": {
         "path": "programs/sampler.py",
@@ -117,7 +117,7 @@ PROGRAMS = {
             isinstance(value, float) and abs(1200 * math.log2(value / tone["frequency"])) < 100
         ),
         "describe": lambda tone: f"{tone['frequency']:.0f} Hz within a semitone",
-        "bend": "note.bend if note is not None else None",
+        "bend": "round(bend.value, 4)",
     },
 }
 
