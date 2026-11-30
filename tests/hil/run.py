@@ -102,7 +102,7 @@ PROGRAMS = {
     "distortion": {
         "path": "programs/distortion.py",
         "pots": (1.0, 1.0, 0.5),  # filter, level, drive
-        "watch": "gate > 0.9",  # the noise gate is open
+        "watch": "gate.level > 0.9",  # the noise gate is open
         "when": "held",
         "expected": lambda value, tone: value is True,
         "describe": lambda tone: "noise gate open",
