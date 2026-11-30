@@ -4,3 +4,14 @@ USB_AUDIO = true  # Analog output will be disabled in lieu of USB audio input wh
 MONO = true
 INPUT_GAIN = 8.0  # dB, 0.0 dB to 47.5 dB in 0.5 dB increments
 OUTPUT_GAIN = 3  # dB, -6 dB to 29 dB in 1 dB increments
+
+# Remote control over wifi, on boards that have it (Raspberry Pi Pico 2 W). With none of the keys below
+# the pedal makes the network uChameleon_XXXX, where XXXX is the end of the id of the board, and its
+# web page asks you to choose the passwords. The page writes these keys, so they don't need to be set
+# here. Delete REMOTE_PASSWORD (over USB) to set the pedal up again.
+# REMOTE = true  # false turns off wifi
+# REMOTE_PASSWORD = ""  # the password of the web page, 8 characters or more
+# REMOTE_AP_SSID = "uChameleon_XXXX"  # the name of the network that the pedal makes
+# REMOTE_AP_PASSWORD = "uchameleon_XXXX"  # the password of that network, 8 to 63 characters
+# CIRCUITPY_WIFI_SSID = ""  # join this wifi network instead of making one
+# CIRCUITPY_WIFI_PASSWORD = ""

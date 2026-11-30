@@ -5,8 +5,10 @@
 import microcontroller
 import os
 import supervisor
+import sys
 import time
 
+import settings
 from uchameleon import uChameleon
 
 KEY = "PROGRAM"
@@ -16,30 +18,9 @@ _programs = None
 
 def _save(value: str) -> None:
     try:
-        import storage
-        import toml
-    except ImportError:
-        pass
-    else:
-        try:
-            with open("/settings.toml", "r") as f:
-                data = toml.load(f)
-            data[KEY] = value
-
-            try:
-                storage.remount("/", readonly=False)
-            except RuntimeError:
-                pass
-
-            with open("/settings.toml", "w") as f:
-                toml.dump(data, f)
-            
-            try:
-                storage.remount("/", readonly=True)
-            except RuntimeError:
-                pass
-        except RuntimeError:
-            pass
+        settings.save({KEY: value})
+    except (OSError, RuntimeError):
+        pass  # the program still loads, it just isn't remembered after a restart
 
 def _valid(filename: str) -> bool:
     if type(filename) is not str or not filename or filename.startswith(".") or filename.startswith("_") or not filename.endswith(".py"):
@@ -91,6 +72,25 @@ def load(program: str|None = None, save: bool = True) -> None:
 def load_next(save: bool = True) -> None:
     load(get_next(), save)
 
+_remote = None  # the remote control, or False if the pedal doesn't have one
+def _update_remote(device: uChameleon) -> None:
+    global _remote
+    if _remote is False:
+        return
+    try:
+        if _remote is None:
+            import remote
+            _remote = remote.start(device, sys.modules[__name__]) or False
+        if _remote:
+            _remote.update()
+    except Exception:
+        # Without wifi, or when it fails, the pedal still has to play
+        _remote = False
+        try:
+            device.hold_leds(None)
+        except Exception:
+            pass
+
 _first_update = True
 _armed = False
 _left_long_press = False
@@ -106,6 +106,10 @@ def update(device: uChameleon) -> None:
             time.sleep(0.2)
             device.leds = False
             time.sleep(0.2)
+
+    # Before the footswitches are looked at, as the one that confirms the setup of the remote control
+    # restarts the pedal and must not be taken for anything else
+    _update_remote(device)
 
     if not _armed:
         # The footswitches are usually still held from the long press that loaded this program. A

@@ -4,3 +4,30 @@ CircuitPython guitar effects pedal based around the Raspberry Pi Pico 2 and the 
 ## Hardware
 
 This firmware is designed to be used with the latest version of [this hardware](https://github.com/relic-se/uChameleon_Hardware). If you would like to use your own hardware device, follow the pin mapping provided by the aforementioned repository.
+
+## Remote control
+
+With a Raspberry Pi Pico 2 W, the settings of the pedal can be changed from a phone or computer over wifi. A plain Pico 2 doesn't have a radio and runs the same firmware without it. Bluetooth isn't used, because CircuitPython doesn't support it on the radio of the Pico W boards.
+
+To use it, flash the board with the `raspberry_pi_pico2_w` build of CircuitPython (`build/flash.sh raspberry_pi_pico2_w`, and the same board id for `build/install.sh`), and install the firmware as usual.
+
+### First connection
+
+1. Join the network `uChameleon_XXXX` with the password `uchameleon_XXXX`. XXXX is the last four characters of the id of your board, so each pedal has its own.
+2. Open the page of the pedal in a browser. It is normally http://192.168.4.1.
+3. Choose a pedal password and a new network password. The default network password can't be kept. You can also have the pedal join your wifi network instead of making its own.
+4. When both LEDs of the pedal blink, press the left footswitch within 30 seconds. This shows that you have the pedal in your hands, and it is why the pedal can't be taken over by someone in range who knows the default password.
+5. The pedal restarts. Join the network again with the new password, open the page and unlock it with the pedal password.
+
+The page changes the program, the input and output gain, the sample rate, mono and USB audio, and the wifi settings. The program and the gains apply right away. The rest are written to `settings.toml` and apply when the pedal restarts, which the page does for you. Set `REMOTE = false` in `settings.toml` to turn wifi off.
+
+### What protects it
+
+- The network of the pedal is protected with WPA2, which encrypts everything that is sent between the pedal and your device.
+- The pedal password is never sent. The page proves that it knows it with HMAC-SHA256 on a number that the pedal chooses, and every request is signed with a counter. A request that is copied or changed is refused. After five wrong tries the pedal doesn't answer for 30 seconds.
+- Passwords that you change later are hidden before they are sent.
+- Nothing can be read or changed before the pedal is set up, other than the setup itself, which needs the footswitch.
+- The page is served over plain HTTP, as the Pico doesn't have the memory for HTTPS. Someone who is on the same network and can change the traffic could change the page. On the network that the pedal makes this is only you, as long as you have chosen the network password. Pick a pedal password that is hard to guess, because someone who listens to a signed request can try to guess the password with it.
+- The first setup is sent before any password exists. Do it somewhere that you trust.
+
+If you forget the password, hold the left footswitch while powering on the pedal to open the drive over USB, and delete `REMOTE_PASSWORD` from `settings.toml`. The pedal can then be set up again.
