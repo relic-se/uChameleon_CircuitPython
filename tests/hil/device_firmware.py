@@ -71,19 +71,16 @@ def detect(cfg):
     time.sleep(0.5)
     tap.clear()
 
-    detector = Note(size, device.sample_rate)
+    detector = Note(size, device.sample_rate, tap=tap)
     detector.sensitivity = cfg["sensitivity"]
-    buffer = array.array("h", [0] * size)
     worst = 0
     updates = 0
     deadline = time.monotonic() + 10
     while updates < cfg["updates"] and time.monotonic() < deadline:
         if tap.available < size:
             continue
-        while tap.available >= size:
-            tap.readinto(buffer)
         start = time.monotonic_ns()
-        detector.update(buffer)
+        detector.update()
         worst = max(worst, time.monotonic_ns() - start)
         updates += 1
     device._audio_out.stop()
