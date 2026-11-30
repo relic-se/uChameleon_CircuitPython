@@ -99,6 +99,14 @@ PROGRAMS = {
         "expected": lambda value, tone: value == tone["name"],
         "describe": lambda tone: tone["name"],
     },
+    "distortion": {
+        "path": "programs/distortion.py",
+        "pots": (1.0, 1.0, 0.5),  # filter, level, drive
+        "watch": "gate > 0.9",  # the noise gate is open
+        "when": "held",
+        "expected": lambda value, tone: value is True,
+        "describe": lambda tone: "noise gate open",
+    },
     "synth": {
         "path": "programs/synth.py",
         "pots": (1.0, 0.37, 1.0),  # mix, sensitivity of 0.9, level
