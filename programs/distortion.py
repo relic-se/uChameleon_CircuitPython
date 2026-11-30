@@ -15,21 +15,18 @@ INPUT_FILTER = 40  # hz
 MIN_FILTER = 600
 MAX_FILTER = 12000
 
+# The boost is applied to the analog gain of the input, before the ADC, where it adds about 6 dB
+# less noise than digital gain after it. The ADC clips 24 dB sooner while it is on.
 BOOST_GAIN = 24  # dB
-# Part of the boost is applied to the analog gain of the input, before the ADC, where it adds less
-# noise than after it: with 16 dB of it, the noise of the boost is about 6 dB lower. More does not
-# lower it further, because the noise of the preamp before the codec is then larger, and it would
-# leave less headroom before the ADC clips.
-BOOST_ANALOG_GAIN = 16  # dB
 
 OVERDRIVE_GAIN = 24
 
 # Noise gate: the noise of the input is amplified by the boost and the distortion, so it is muted
 # while there is no note. The threshold is the rms level of the input in dBFS, above the noise of
-# an input without a signal (-79 dBFS at 8 dB of input gain). It is raised by the analog part of the
-# boost, which raises the level of the input as well.
+# an input without a signal (-79 dBFS at 8 dB of input gain). It is raised by the boost, which
+# raises the level of the input as well.
 GATE_THRESHOLD = -60  # dB
-GATE_SETTLE = 0.05  # seconds that the gate is held after the analog gain changed
+GATE_SETTLE = 0.05  # seconds that the gate is held after the gain of the input changed
 
 MODES = (
     DistortionMode.CLIP,
@@ -42,7 +39,6 @@ MODES = (
 pedal = uChameleon(
     mix=1.0,
 )
-input_gain = pedal.input_gain  # dB, from the INPUT_GAIN setting
 
 # Audio Objects
 
@@ -91,6 +87,7 @@ pedal.play(
 )
 
 boost = False
+boosted = False  # whether the boost is applied to the input gain
 while True:
     pedal.update()
     programs.update(pedal)
@@ -114,15 +111,14 @@ while True:
     if pedal.left_button.pressed:
         boost = not boost
 
-    # Without the analog boost while bypassed, as the input is then heard without the distortion
-    # over USB
-    gain = min(input_gain + BOOST_ANALOG_GAIN * (boost and not pedal.bypass), 47.5)
-    if gain != pedal.input_gain:
-        pedal.input_gain = gain
-        analog_boost = pedal.input_gain - input_gain
-        gate.threshold = GATE_THRESHOLD + analog_boost
+    # Not while bypassed, as the input is then heard without the distortion over USB
+    if (boost and not pedal.bypass) != boosted:
+        boosted = boost and not pedal.bypass
+        pedal.input_gain = BOOST_GAIN * boosted
+        gate.threshold = GATE_THRESHOLD + pedal.input_gain
         gate.ignore(GATE_SETTLE)  # the level was measured partly at the previous gain
-    boost_gain = BOOST_GAIN * boost - (pedal.input_gain - input_gain)  # the rest of the boost
+    # Digitally, what the codec could not apply: none, unless INPUT_GAIN is set above 23.5 dB
+    boost_gain = BOOST_GAIN * boosted - pedal.input_gain
 
     if distortion_effect.mode == DistortionMode.OVERDRIVE:
         distortion_effect.pre_gain = boost_gain + OVERDRIVE_GAIN * pots[2]
