@@ -2,7 +2,6 @@
 #
 # SPDX-License-Identifier: GPLv3
 
-import array
 import audiotap
 
 from relic_audiodetect.note import Note
@@ -26,9 +25,8 @@ tap = audiotap.Tap(capacity=4 * BUFFER_SIZE / pedal.sample_rate)
 pedal.play(tap.play(pedal.audio_in))
 
 # Setup chromatic note detector
-detect = Note(BUFFER_SIZE, pedal.sample_rate)
+detect = Note(BUFFER_SIZE, pedal.sample_rate, tap=tap)
 
-buffer = array.array("h", [0] * BUFFER_SIZE)
 while True:
     pedal.update()
     
@@ -44,9 +42,7 @@ while True:
         if tap.overflow:
             tap.clear()  # the tap was not read in time, what it holds is old
         elif tap.available >= BUFFER_SIZE:
-            while tap.available >= BUFFER_SIZE:
-                tap.readinto(buffer)  # skip to the latest audio if the loop is behind
-            detect.update(buffer)
+            detect.update()  # reads the level and the audio from the tap
             if detect.active:
                 print(detect.notename, detect.cents)
     

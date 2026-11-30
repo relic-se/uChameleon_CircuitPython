@@ -140,7 +140,8 @@ pedal = uChameleon(
 )
 
 # Setup frequency detector
-detect = Note(BUFFER_SIZE, pedal.sample_rate)
+tap = audiotap.Tap(capacity=4 * BUFFER_SIZE / pedal.sample_rate)
+detect = Note(BUFFER_SIZE, pedal.sample_rate, tap=tap)
 
 # Setup audio objects
 mixer = Mixer(
@@ -162,7 +163,6 @@ pedal.play(
 
 # The input is played through a tap, which keeps a copy of it for the frequency detector. It is
 # played at a level of 0, so that it is not heard.
-tap = audiotap.Tap(capacity=4 * BUFFER_SIZE / pedal.sample_rate)
 mixer.voice[1].level = 0.0
 mixer.voice[1].play(tap.play(pedal.audio_in))
 
@@ -220,7 +220,6 @@ set_sample(0)
 hold = False
 held_release = False
 
-buffer = array.array("h", [0] * BUFFER_SIZE)
 last_update = time.monotonic_ns()  # of the detector
 interval = BUFFER_SIZE / pedal.sample_rate  # the average time between updates, in seconds
 while True:
@@ -254,9 +253,7 @@ while True:
         if tap.overflow:
             tap.clear()  # the tap was not read in time, what it holds is old
         elif tap.available >= BUFFER_SIZE:
-            while tap.available >= BUFFER_SIZE:
-                tap.readinto(buffer)  # skip to the latest audio if the loop is behind
-            state = detect.update(buffer)
+            state = detect.update()  # reads the level and the audio from the tap
             now = time.monotonic_ns()
             interval += (min((now - last_update) / 1e9, MAX_GLIDE) - interval) * GLIDE_SMOOTHING
             last_update = now
