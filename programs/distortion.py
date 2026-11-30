@@ -15,14 +15,18 @@ INPUT_FILTER = 40  # hz
 MIN_FILTER = 600
 MAX_FILTER = 12000
 
-BOOST_GAIN = 24
+# The boost is applied to the analog gain of the input, before the ADC, where it adds about 6 dB
+# less noise than digital gain after it. The ADC clips 24 dB sooner while it is on.
+BOOST_GAIN = 24  # dB
 
 OVERDRIVE_GAIN = 24
 
 # Noise gate: the noise of the input is amplified by the boost and the distortion, so it is muted
 # while there is no note. The threshold is the rms level of the input in dBFS, above the noise of
-# an input without a signal (-79 dBFS at 8 dB of input gain).
+# an input without a signal (-79 dBFS at 8 dB of input gain). It is raised by the boost, which
+# raises the level of the input as well.
 GATE_THRESHOLD = -60  # dB
+GATE_SETTLE = 0.05  # seconds that the gate is held after the gain of the input changed
 
 MODES = (
     DistortionMode.CLIP,
@@ -83,6 +87,7 @@ pedal.play(
 )
 
 boost = False
+boosted = False  # whether the boost is applied to the input gain
 while True:
     pedal.update()
     programs.update(pedal)
@@ -105,10 +110,19 @@ while True:
 
     if pedal.left_button.pressed:
         boost = not boost
-    
+
+    # Not while bypassed, as the input is then heard without the distortion over USB
+    if (boost and not pedal.bypass) != boosted:
+        boosted = boost and not pedal.bypass
+        pedal.input_gain = BOOST_GAIN * boosted
+        gate.threshold = GATE_THRESHOLD + pedal.input_gain
+        gate.ignore(GATE_SETTLE)  # the level was measured partly at the previous gain
+    # Digitally, what the codec could not apply: none, unless INPUT_GAIN is set above 23.5 dB
+    boost_gain = BOOST_GAIN * boosted - pedal.input_gain
+
     if distortion_effect.mode == DistortionMode.OVERDRIVE:
-        distortion_effect.pre_gain = BOOST_GAIN * boost + OVERDRIVE_GAIN * pots[2]
+        distortion_effect.pre_gain = boost_gain + OVERDRIVE_GAIN * pots[2]
         distortion_effect.drive = 0.0
     else:
-        distortion_effect.pre_gain = BOOST_GAIN * boost
+        distortion_effect.pre_gain = boost_gain
         distortion_effect.drive = pots[2]

@@ -29,6 +29,7 @@ except ImportError:
 _MIN_WET_DB = -63.5  # minimum digital volume of the DAC
 _MIN_DRY_DB = -30.1  # minimum analog volume of the input passthrough
 _MUTE_DB = -99.9
+_MAX_INPUT_GAIN = 47.5  # maximum analog gain of the input amplifier of the codec
 
 def _gain_to_db(gain: float, minimum: float) -> float:
     """Convert a linear gain to decibels. Anything below the minimum is muted."""
@@ -217,10 +218,12 @@ class uChameleon:
         # Connect IN1L to Left MICPGA
         input_gain = input_gain if input_gain is not None else float(supervisor.get_setting("INPUT_GAIN", 0.0))  # dB
         self._codec.connect_left_input(INPUT_2, IMPEDANCE_40K, balanced=True)
-        self._codec.left_input_gain = input_gain  # dB
         if not self._mono:
             self._codec.connect_right_input(INPUT_3, IMPEDANCE_40K, balanced=True)
-            self._codec.right_input_gain = input_gain  # dB
+        # The input_gain property is relative to this
+        self._base_input_gain = min(max(input_gain, 0.0), _MAX_INPUT_GAIN)
+        self._input_gain = None
+        self.input_gain = 0.0
 
         # Setup DAC Output
         self._codec.left_dac_enabled = True
@@ -392,6 +395,26 @@ class uChameleon:
             values.append(self._adcs[i].value / (2 ** 16 - 1))
         self._pin_adc_mux.value = False  # prepare for next read
         return tuple(values)
+
+    @property
+    def input_gain(self) -> float:
+        """The analog gain of the input in dB, relative to the INPUT_GAIN setting: 0.0 is the gain
+        that the setting gives the codec. The codec has a gain of 0.0 to 47.5 dB in steps of 0.5 dB,
+        and a value outside of that is limited to it, which this then returns.
+
+        Gain before the ADC adds less noise than the same gain applied digitally afterwards, but
+        leaves less headroom before the ADC clips."""
+        return self._input_gain
+
+    @input_gain.setter
+    def input_gain(self, value: float) -> None:
+        gain = round(min(max(self._base_input_gain + value, 0.0), _MAX_INPUT_GAIN) * 2) / 2
+        value = gain - self._base_input_gain
+        if value != self._input_gain:
+            self._input_gain = value
+            self._codec.left_input_gain = gain  # dB
+            if not self._mono:
+                self._codec.right_input_gain = gain  # dB
 
     @property
     def codec(self) -> TLV320AIC3204:
