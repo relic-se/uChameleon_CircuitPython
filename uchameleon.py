@@ -217,10 +217,10 @@ class uChameleon:
         # Connect IN1L to Left MICPGA
         input_gain = input_gain if input_gain is not None else float(supervisor.get_setting("INPUT_GAIN", 0.0))  # dB
         self._codec.connect_left_input(INPUT_2, IMPEDANCE_40K, balanced=True)
-        self._codec.left_input_gain = input_gain  # dB
         if not self._mono:
             self._codec.connect_right_input(INPUT_3, IMPEDANCE_40K, balanced=True)
-            self._codec.right_input_gain = input_gain  # dB
+        self._input_gain = None
+        self.input_gain = input_gain
 
         # Setup DAC Output
         self._codec.left_dac_enabled = True
@@ -392,6 +392,22 @@ class uChameleon:
             values.append(self._adcs[i].value / (2 ** 16 - 1))
         self._pin_adc_mux.value = False  # prepare for next read
         return tuple(values)
+
+    @property
+    def input_gain(self) -> float:
+        """The analog gain of the input in dB, from 0.0 to 47.5 dB in steps of 0.5 dB. It starts at
+        the INPUT_GAIN setting. Gain before the ADC adds less noise than the same gain applied
+        digitally afterwards, but leaves less headroom before the ADC clips."""
+        return self._input_gain
+
+    @input_gain.setter
+    def input_gain(self, value: float) -> None:
+        value = round(min(max(value, 0.0), 47.5) * 2) / 2
+        if value != self._input_gain:
+            self._input_gain = value
+            self._codec.left_input_gain = value  # dB
+            if not self._mono:
+                self._codec.right_input_gain = value  # dB
 
     @property
     def codec(self) -> TLV320AIC3204:

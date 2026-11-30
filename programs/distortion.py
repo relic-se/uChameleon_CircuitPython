@@ -17,18 +17,25 @@ INPUT_FILTER = 40  # hz
 MIN_FILTER = 600
 MAX_FILTER = 12000
 
-BOOST_GAIN = 24
+BOOST_GAIN = 24  # dB
+# Part of the boost is applied to the analog gain of the input, before the ADC, where it adds less
+# noise than after it: with 16 dB of it, the noise of the boost is about 6 dB lower. More does not
+# lower it further, because the noise of the preamp before the codec is then larger, and it would
+# leave less headroom before the ADC clips.
+BOOST_ANALOG_GAIN = 16  # dB
 
 OVERDRIVE_GAIN = 24
 
 # Noise gate: the noise of the input is amplified by the boost and the distortion, so it is muted
 # while there is no note. The thresholds are the rms level of the input in dBFS, the open
-# threshold is above the noise of an input without a signal (-79 dBFS at 8 dB of input gain).
+# threshold is above the noise of an input without a signal (-79 dBFS at 8 dB of input gain). They
+# are raised by the analog part of the boost, which raises the level of the input as well.
 GATE_OPEN = 10 ** (-60 / 20)
 GATE_CLOSE = 10 ** (-66 / 20)  # lower than the open threshold, so that the gate does not flutter
 GATE_HOLD = 0.05  # seconds that the gate stays open after the level fell below the close threshold
 GATE_ATTACK = 0.005  # seconds to open
 GATE_RELEASE = 0.15  # seconds to close
+GATE_SETTLE = 0.05  # seconds that the gate is held after the analog gain changed
 
 MODES = (
     DistortionMode.CLIP,
@@ -41,6 +48,7 @@ MODES = (
 pedal = uChameleon(
     mix=1.0,
 )
+input_gain = pedal.input_gain  # dB, from the INPUT_GAIN setting
 
 # Audio Objects
 
@@ -100,16 +108,25 @@ gate = 0.0
 level = 0.0
 gate_open = False
 gate_until = 0.0
+gate_settle = 0.0
 gate_time = time.monotonic()
 while True:
     pedal.update()
     programs.update(pedal)
 
+    # The part of the boost that is applied to the analog gain of the input, in dB
+    analog_boost = pedal.input_gain - input_gain
+    gate_scale = 10 ** (analog_boost / 20)
+
     now = time.monotonic()
     # Of the audio since it was last read. It is 0 when no audio has arrived since then, which the
     # noise of the input never is, and the previous level is kept.
     level = levels.rms or level
-    if level >= (GATE_CLOSE if gate_open else GATE_OPEN):
+    if now < gate_settle:
+        # The level was measured partly at the previous analog gain, which would open or close
+        # the gate on the noise
+        pass
+    elif level >= (GATE_CLOSE if gate_open else GATE_OPEN) * gate_scale:
         gate_open = True
         gate_until = now + GATE_HOLD
     elif now >= gate_until:
@@ -138,10 +155,19 @@ while True:
 
     if pedal.left_button.pressed:
         boost = not boost
-    
+
+    # Without the analog boost while bypassed, as the input is then heard without the distortion
+    # over USB
+    gain = min(input_gain + BOOST_ANALOG_GAIN * (boost and not pedal.bypass), 47.5)
+    if gain != pedal.input_gain:
+        pedal.input_gain = gain
+        level = 0.0
+        gate_settle = time.monotonic() + GATE_SETTLE
+    boost_gain = BOOST_GAIN * boost - (pedal.input_gain - input_gain)  # the rest of the boost
+
     if distortion_effect.mode == DistortionMode.OVERDRIVE:
-        distortion_effect.pre_gain = BOOST_GAIN * boost + OVERDRIVE_GAIN * pots[2]
+        distortion_effect.pre_gain = boost_gain + OVERDRIVE_GAIN * pots[2]
         distortion_effect.drive = 0.0
     else:
-        distortion_effect.pre_gain = BOOST_GAIN * boost
+        distortion_effect.pre_gain = boost_gain
         distortion_effect.drive = pots[2]
