@@ -7,6 +7,7 @@
 # uchameleon module and the libraries that are on the device.
 
 import array
+import binascii
 import gc
 import json
 import math
@@ -15,6 +16,7 @@ import traceback
 
 import board
 import digitalio
+import audiotap
 from audiocore import RawSample
 from audiomixer import Mixer
 
@@ -70,10 +72,21 @@ def run_program(source, cfg):
         # The tones are made here and not earlier, to leave the memory to the program while it starts
         for entry in cfg["schedule"]:
             cycles = entry[1]
-            if cycles and cycles not in tones:
-                tones[cycles] = RawSample(
-                    _tone(cycles, cfg["length"], cfg["amplitude"]), sample_rate=cfg["sample_rate"]
+            amplitude = entry[2] if len(entry) > 2 else cfg["amplitude"]
+            if cycles and (cycles, amplitude) not in tones:
+                tones[(cycles, amplitude)] = RawSample(
+                    _tone(cycles, cfg["length"], amplitude), sample_rate=cfg["sample_rate"]
                 )
+
+        # With "record", what the program plays is kept through a tap that is read in every pass of
+        # the loop of the program and sent to the computer as it comes, as there is no memory to
+        # keep it next to the program. Chunks are a multiple of 3 bytes, to be joined as base64.
+        if cfg.get("record"):
+            state["tap"] = audiotap.Tap(capacity=0.5)
+            state["chunk"] = array.array("h", (0,)) * 384  # samples
+            state["filled"] = 0
+            state["sent"] = 0
+            print("HIL-DATA-BEGIN")
 
         # The tones are mixed with what the program plays. The buffer is larger than the default,
         # because the output repeats a buffer when a program keeps the processor busy for longer
@@ -85,6 +98,8 @@ def run_program(source, cfg):
         return _pedal
 
     def play(self, sample):
+        if state.get("tap") is not None:
+            sample = state["tap"].play(sample)
         state["mixer"].voice[0].play(sample)
 
     original_update = _Pedal.update
@@ -108,12 +123,24 @@ def run_program(source, cfg):
 
         schedule = cfg["schedule"]
         while state["index"] < len(schedule) and elapsed >= schedule[state["index"]][0]:
-            cycles = schedule[state["index"]][1]
+            entry = schedule[state["index"]]
+            cycles = entry[1]
             if cycles:
-                mixer.voice[1].play(tones[cycles], loop=True)
+                mixer.voice[1].play(tones[(cycles, entry[2] if len(entry) > 2 else cfg["amplitude"])], loop=True)
             else:
                 mixer.voice[1].stop()
             state["index"] += 1
+
+        if state.get("tap") is not None:
+            chunk = state["chunk"]
+            while True:
+                count = state["tap"].readinto(memoryview(chunk)[state["filled"] :])
+                state["filled"] += count
+                if state["filled"] < len(chunk):
+                    break
+                print(str(binascii.b2a_base64(chunk), "ascii"), end="")
+                state["sent"] += len(chunk) * 2
+                state["filled"] = 0
 
         for name, expression in cfg["watch"]:
             try:
@@ -161,6 +188,8 @@ def run_program(source, cfg):
     )
     namespace.clear()
     gc.collect()
+    if state.get("tap") is not None:
+        print("HIL-DATA-END")
 
 
 def finish():
