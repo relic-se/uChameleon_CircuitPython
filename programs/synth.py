@@ -20,6 +20,12 @@ from uchameleon import uChameleon
 # Constants
 VELOCITY_LEVEL = 0.05
 
+# The output level follows the level of the input while a note is held, relative to the loudest the
+# input has been since the attack (which the velocity of the note already accounts for). It glides
+# to each new value over this many seconds, so that the steps between updates of the detector, and
+# of the mixer's buffers, are not heard as zipper noise.
+LEVEL_SMOOTHING = 0.03  # seconds
+
 # Samples per update of the note detector. It finds notes from about A2 (110 Hz) up with 1024
 # samples, and from about B3 up with 512.
 BUFFER_SIZE = 1024
@@ -161,6 +167,19 @@ pedal.play(
 mixer.voice[1].level = 0.0
 mixer.voice[1].play(tap.play(pedal.audio_in))
 
+# The output level of the synthesizer. `level_target` is set from the input level at each update of
+# the detector, and `level_value` glides to it in the main loop.
+level_target = level_value = 1.0
+level_peak = 0.0  # the loudest input level since the attack of the note
+def track_level(level: float) -> None:
+    global level_target, level_peak
+    level_peak = max(level_peak, level)
+    level_target = min(level / level_peak, 1.0) if level_peak > 0 else 1.0
+def glide_level(seconds: float) -> None:
+    global level_value
+    level_value += (level_target - level_value) * min(seconds / LEVEL_SMOOTHING, 1.0)
+    mixer.voice[0].level = level_value
+
 # Assign patch
 patch_index = None
 def set_patch(index: int):
@@ -195,10 +214,13 @@ def note_off() -> None:
         synth.note_off(active_notenum)
         active_notenum = None
 def note_on(notenum: int, frequency: float, velocity: float = 1.0) -> None:
-    global active_notenum, active_frequency
+    global active_notenum, active_frequency, level_target, level_value, level_peak
     if notenum != active_notenum:
         note_off()
         reset_bend()
+        level_target = level_value = 1.0  # the velocity sets the level at the attack
+        level_peak = 0.0
+        mixer.voice[0].level = 1.0
         synth.note_on(
             notenum,
             velocity=int(min(max(127 * velocity, 1), 127)),
@@ -216,11 +238,15 @@ def follow(frequency: float|None, seconds: float) -> None:
 hold = False
 held_release = False
 
-last_update = time.monotonic_ns()  # of the detector
+last_update = last_loop = time.monotonic_ns()  # of the detector, and of the loop
 interval = BUFFER_SIZE / pedal.sample_rate  # the average time between updates, in seconds
 while True:
     pedal.update()
     programs.update(pedal)
+
+    now = time.monotonic_ns()
+    glide_level((now - last_loop) / 1e9)
+    last_loop = now
 
     pedal.leds = (not pedal.bypass) / (1 + (active_notenum is None))
 
@@ -263,3 +289,5 @@ while True:
                     note_off()
             elif detect.active:
                 follow(detect.frequency, interval)
+            if active_notenum is not None:
+                track_level(detect.level)

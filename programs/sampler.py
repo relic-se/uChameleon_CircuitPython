@@ -45,6 +45,14 @@ MAX_BEND = 0.5
 MAX_GLIDE = 0.1
 GLIDE_SMOOTHING = 0.1
 
+# The output level follows the level of the input while a note is held. The level at the attack sets
+# the velocity: an input at VELOCITY_LEVEL or above plays the sample at its full level. After that,
+# the output follows the input relative to the loudest it has been since the attack. It glides to
+# each new value over LEVEL_SMOOTHING seconds, so that the steps between updates of the detector,
+# and of the mixer's buffers, are not heard as zipper noise.
+VELOCITY_LEVEL = 0.05
+LEVEL_SMOOTHING = 0.03
+
 # A sample without a loop is played once, then loops over this many frames of silence
 SILENCE = 64
 
@@ -166,6 +174,20 @@ pedal.play(
 mixer.voice[1].level = 0.0
 mixer.voice[1].play(tap.play(pedal.audio_in))
 
+# The output level of the sample. `level_target` is set from the input level at each update of the
+# detector, and `level_value` glides to it in the main loop.
+level_target = level_value = 1.0
+velocity = 1.0
+level_peak = 0.0  # the loudest input level since the attack of the note
+def track_level(level: float) -> None:
+    global level_target, level_peak
+    level_peak = max(level_peak, level)
+    level_target = velocity * (min(level / level_peak, 1.0) if level_peak > 0 else 1.0)
+def glide_level(seconds: float) -> None:
+    global level_value
+    level_value += (level_target - level_value) * min(seconds / LEVEL_SMOOTHING, 1.0)
+    mixer.voice[0].level = level_value
+
 # Monophonic note handling. Every press is a new note, so that the sample starts from its beginning
 # while the previous note fades out with its release.
 note = None
@@ -176,10 +198,13 @@ def release() -> None:
         note.bend = bend.value  # the next note resets the bend, the release keeps the pitch it has
         synth.release(note)
         note = note_frequency = None
-def press(frequency: float) -> None:
-    global note, note_frequency
+def press(frequency: float, level: float) -> None:
+    global note, note_frequency, level_target, level_value, velocity, level_peak
     release()
     reset_bend()
+    velocity = level_target = level_value = min(level / VELOCITY_LEVEL, 1.0)  # no glide into the attack
+    level_peak = level
+    mixer.voice[0].level = level_value
     note, note_frequency = sample.note(frequency), frequency
     note.bend = bend
     synth.press(note)
@@ -220,11 +245,15 @@ set_sample(0)
 hold = False
 held_release = False
 
-last_update = time.monotonic_ns()  # of the detector
+last_update = last_loop = time.monotonic_ns()  # of the detector, and of the loop
 interval = BUFFER_SIZE / pedal.sample_rate  # the average time between updates, in seconds
 while True:
     pedal.update()
     programs.update(pedal)
+
+    now = time.monotonic_ns()
+    glide_level((now - last_loop) / 1e9)
+    last_loop = now
 
     pedal.leds = (not pedal.bypass) / (1 + (note is None))
 
@@ -259,7 +288,7 @@ while True:
             last_update = now
             if state is synthio.EnvelopeState.ATTACK:
                 held_release = False
-                press(detect.frequency)
+                press(detect.frequency, detect.level)
             elif state is synthio.EnvelopeState.RELEASE:
                 if hold:
                     held_release = True
@@ -267,3 +296,5 @@ while True:
                     release()
             elif detect.active:
                 follow(detect.frequency, interval)
+            if note is not None:
+                track_level(detect.level)
