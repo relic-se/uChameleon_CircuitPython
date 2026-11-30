@@ -47,14 +47,14 @@ changed library before installing it.
 python tests/hil/run.py programs
 ```
 
-Runs the programs of this repository that listen to the input (`level`, `tuner`, `synth` and
-`sampler`) on the device, without installing them, and plays three tones to their input. Name the
-programs to run only some of them. The modules and libraries are the ones on the device, so
+Runs the programs of this repository that listen to the input (`level`, `tuner`, `distortion`,
+`synth` and `sampler`) on the device, without installing them, and plays three tones to their input.
+Name the programs to run only some of them. The modules and libraries are the ones on the device, so
 `--lib /folder` is needed for changes outside of the program itself.
 
 A program is played at a level of 0, so that it only hears the tones through the patch cable. What
-it does is read from its global names: the note that the tuner shows, the note that the synth plays
-and the frequency that the sampler plays at.
+it does is read from its global names: the note that the tuner shows, whether the noise gate of the
+distortion is open, the note that the synth plays and the frequency that the sampler plays at.
 
 The synth and the sampler also get a tone that steps from 440 Hz to 470 Hz while it is held. They
 must bend the note they play by as much, within 10 cents, without starting a new note. The glide

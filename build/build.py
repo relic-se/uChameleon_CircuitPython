@@ -23,6 +23,7 @@ ASSET_DIRS = [
 SRC_FILES = [
     "boot.py",
     "code.py",
+    "gate.py",
     "settings.toml",
     "uchameleon.py"
 ]

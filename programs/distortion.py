@@ -5,6 +5,7 @@
 from audiofilters import Distortion, Filter, DistortionMode
 import synthio
 
+from gate import Gate
 from uchameleon import uChameleon
 import programs
 
@@ -17,6 +18,11 @@ MAX_FILTER = 12000
 BOOST_GAIN = 24
 
 OVERDRIVE_GAIN = 24
+
+# Noise gate: the noise of the input is amplified by the boost and the distortion, so it is muted
+# while there is no note. The threshold is the rms level of the input in dBFS, above the noise of
+# an input without a signal (-79 dBFS at 8 dB of input gain).
+GATE_THRESHOLD = -60  # dB
 
 MODES = (
     DistortionMode.CLIP,
@@ -31,6 +37,12 @@ pedal = uChameleon(
 )
 
 # Audio Objects
+
+# After the input filter, as the level that the gate measures includes the DC offset of the ADC
+gate = Gate(
+    threshold=GATE_THRESHOLD,
+    **pedal.audiosample_args,
+)
 
 # Removes the DC offset of the ADC, which would otherwise be amplified by the boost and make the
 # distortion clip asymmetrically
@@ -61,8 +73,10 @@ filter_effect = Filter(
 pedal.play(
     filter_effect.play(
         distortion_effect.play(
-            input_filter.play(
-                pedal.audio_in
+            gate.play(
+                input_filter.play(
+                    pedal.audio_in
+                )
             )
         )
     )
@@ -72,6 +86,7 @@ boost = False
 while True:
     pedal.update()
     programs.update(pedal)
+    gate.update()
 
     if pedal.right_button.pressed:
         pedal.bypass = not pedal.bypass
