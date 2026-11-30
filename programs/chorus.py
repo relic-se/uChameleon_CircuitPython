@@ -21,7 +21,9 @@ MAX_VOICES  = 4
 
 FILTER_FREQ = 4000  # hz
 
-BUFFER_SIZE = 2048  # bytes
+# The delay time is only updated once per buffer, so every buffer boundary is a jump in the delay of
+# the chorus which is heard as a click. The size of the jump is proportional to the buffer size.
+BUFFER_SIZE = 256  # bytes
 
 # Initialize Hardware
 pedal = uChameleon()
