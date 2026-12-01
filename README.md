@@ -31,3 +31,30 @@ The page changes the program, the input and output gain, the sample rate, mono a
 - The first setup is sent before any password exists. Do it somewhere that you trust.
 
 If you forget the password, hold the left footswitch while powering on the pedal to open the drive over USB, and delete `REMOTE_PASSWORD` from `settings.toml`. The pedal can then be set up again.
+
+### Labelling a program
+
+The page draws the pedal with the knobs, switches and footswitches named for the program that is loaded. Each program holds these names in the docstring at the top of its file, after the license header. The pedal reads that text without running the program, so it doesn't use any memory while the program plays.
+
+```python
+"""Distortion
+
+Clip, overdrive, waveshape or lo-fi distortion with a boost and a noise gate.
+
+knobs: TONE, LEVEL, DRIVE
+modes: CLIP, OVERDRIVE, WAVESHAPE, LOFI
+footswitches: BOOST, BYPASS
+"""
+```
+
+The first line is the name of the program, and the paragraph after it is the description. The other lines are `key: value, value`, and all of them are optional:
+
+| Key | Values |
+|-----|--------|
+| `knobs` | The names of the left, middle and right knob |
+| `left switch`, `right switch` | The name of the switch, then what it says when it is off and when it is on |
+| `modes` | Instead of the two switches above, the name of each of the four positions of the two switches together (both off, right on, left on, both on) |
+| `footswitches` | The names of the left and right footswitch |
+| `knob steps` | The number of positions of the middle knob, if it picks one of a few things |
+
+A program without a docstring is drawn with the names of the parts of the pedal (`POT0`, `SW0`, `BTN0`), and `"""` has to be used for the quotes, not `'''`. Only the first 40 lines of a file are read.

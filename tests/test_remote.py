@@ -59,6 +59,9 @@ class Programs:
     def get_current(self):
         return "distortion.py"
 
+    def get_info(self, program):
+        return {"chorus.py": {"title": "Chorus", "knobs": ["MIX", "RATE", "DEPTH"]}}.get(program, {})
+
     def load(self, program, save=True):
         self.loaded.append((program, save))
 
@@ -439,6 +442,16 @@ def test_the_settings_do_not_contain_a_password(pedal, client):
     for secret in (PASSWORD, NETWORK, "wifi secret"):
         assert secret not in text
     assert data["remote"] == {"mode": "wifi", "ap_ssid": "Mine", "wifi_ssid": "Home"}
+
+
+def test_the_settings_describe_each_program(client):
+    status, data = client.request("GET", "/api/settings")
+    assert status == 200
+    assert data["programs"] == {
+        "chorus.py": {"title": "Chorus", "knobs": ["MIX", "RATE", "DEPTH"]},
+        "distortion.py": {},
+        "echo.py": {},
+    }
 
 
 def test_the_settings_are_what_the_pedal_does(pedal, client):

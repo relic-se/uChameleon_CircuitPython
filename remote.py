@@ -228,7 +228,7 @@ class Api:
     """The requests that the pedal answers. handle() takes what the web server read from a request
     and returns the status code and a dict to send as JSON.
 
-    programs is the programs module (get_all, get_current and load), which is passed in so that
+    programs is the programs module (get_all, get_current, get_info and load), which is passed in so that
     nothing here needs it to be imported. reset is called to restart the pedal."""
 
     def __init__(
@@ -400,6 +400,7 @@ class Api:
         return {
             "values": values,
             "schema": settings.describe(programs),
+            "programs": {name: self.programs.get_info(name) for name in programs},
             "remote": {
                 "mode": "wifi" if self._get("CIRCUITPY_WIFI_SSID") else "ap",
                 "ap_ssid": self._get("REMOTE_AP_SSID") or default_ssid(self._uid),

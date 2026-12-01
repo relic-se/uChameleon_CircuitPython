@@ -2,6 +2,16 @@
 #
 # SPDX-License-Identifier: GPLv3
 
+"""Reverb
+
+Reverb with an optional filter and shimmer.
+
+knobs: SIZE, DAMP, MIX
+left switch: FILTER, OFF, ON
+right switch: SHIMMER, OFF, ON
+footswitches: INFINITE, BYPASS
+"""
+
 from audiodelays import GranularPitchShift
 from audiofreeverb import Freeverb
 from synthio import Biquad, FilterMode

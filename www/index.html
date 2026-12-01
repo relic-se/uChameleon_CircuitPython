@@ -8,8 +8,11 @@ SPDX-License-Identifier: GPLv3
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>μChameleon</title>
+  <!-- Empty until the script draws the logo, so that the browser doesn't ask the pedal for /favicon.ico -->
+  <link rel="icon" href="data:,">
   <style>
     :root {
+      --logo-bg: transparent;
       --bg: #f6f6f4;
       --card: #fff;
       --text: #1d1d1b;
@@ -24,6 +27,7 @@ SPDX-License-Identifier: GPLv3
 
     @media (prefers-color-scheme: dark) {
       :root {
+        --logo-bg: #f3f3ef;
         --bg: #161615;
         --card: #212120;
         --text: #ececea;
@@ -155,9 +159,128 @@ SPDX-License-Identifier: GPLv3
     .center {
       text-align: center;
     }
+
+    /* The logo has black lines, so it sits on a light tile in the dark theme */
+    .logo {
+      flex: none;
+      background: var(--logo-bg);
+      border-radius: 18%;
+    }
+
+    .logo.big {
+      display: block;
+      width: 120px;
+      height: 136px;
+      margin: 0 auto 10px;
+      padding: 8px;
+    }
+
+    .logo.small {
+      width: 30px;
+      height: 34px;
+      padding: 3px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand h1,
+    h1.name {
+      font-style: italic;
+    }
+
+    h1.name {
+      font-size: 26px;
+    }
+
+    /* The drawing of the pedal */
+    .pd {
+      align-self: center;
+      width: 100%;
+      max-width: 340px;
+    }
+
+    .pd text {
+      fill: var(--text);
+      font-size: 14px;
+      font-weight: 600;
+      text-anchor: middle;
+    }
+
+    .pd .e {
+      text-anchor: end;
+    }
+
+    .pd .s {
+      text-anchor: start;
+    }
+
+    .pd .t {
+      font-size: 11px;
+    }
+
+    .pd .i {
+      font-style: italic;
+    }
+
+    .pd .body {
+      fill: var(--bg);
+      stroke: var(--muted);
+      stroke-width: 2;
+    }
+
+    .pd .ring,
+    .pd .tick {
+      fill: none;
+      stroke: var(--muted);
+      stroke-linecap: round;
+    }
+
+    .pd .ring {
+      stroke-width: 7;
+    }
+
+    .pd .tick {
+      stroke-width: 3;
+    }
+
+    .pd .cap {
+      fill: var(--card);
+      stroke: var(--text);
+      stroke-width: 2.5;
+    }
+
+    .pd .pin,
+    .pd .grid {
+      fill: none;
+      stroke: var(--text);
+      stroke-linecap: round;
+    }
+
+    .pd .pin {
+      stroke-width: 4;
+    }
+
+    .pd .grid {
+      stroke-width: 1.4;
+    }
+
+    .pd .led {
+      fill: var(--danger);
+      stroke: var(--text);
+      stroke-width: 2;
+    }
   </style>
 </head>
 <body>
+  <!-- The logo of the hardware repository (assets/uchameleon-logo-kam.svg) without its hidden tracing layer -->
+  <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+    <symbol id="logo" viewBox="0 0 285 328.5"><g transform="translate(-41.5,-51.3)" fill="none" stroke="#000" stroke-width="5.7" stroke-linecap="round" stroke-linejoin="round"><path fill="#652f8f" stroke="none" d="m155.2,54.2 c-5.4-.2-10.8,.2-16.1,1 -5.1,.7-10.3,1.8-15.4,2.9 -3.3,.7-6.6,1.5-9.9,1.7 -3.7,.1-7.5-.6-11.2,0 -1.1,.2-2.2,.5-3.2,.9 -1,.5-1.9,1.1-2.6,2 -1.1,1.3-1.6,3-2,4.6 -.4,1.7-.8,3.4-1.7,4.9 -1.1,1.7-2.8,3-4.1,4.5 -1.3,1.6-2.1,3.5-2.3,5.6 -.2,2,.2,4.1,1.1,5.9 l-2.1,3.5 c-.9,3.9-1.2,7.9-.9,11.9 .8,13,7.4,24.8,14.5,35.7 8.7,13.2,18.5,25.8,29.3,37.4 l0,23.4 0,0 c-3.5-4-6.9-8-10.4-12 -2.5-2.9-5-5.8-7.4-8.7 -4.3-4.9-8.6-9.8-12.7-14.8 -2.3-2.9-4.6-5.9-6.1-9.4 -3-7.1-2.4-15.3-5.2-22.5 -2.2-5.5-6.3-10.1-9-15.3 -3.2-6.4-4.3-13.6-6.1-20.6 -.4-1.4-.8-2.9-1.8-4 -.5-.5-1.2-1-1.9-1.2 -.3-.1-.6-.1-.8,0 -.5,0-.9,.2-1.4,.4 -.4,.2-.7,.6-.9,1 -.2,.4-.4,.8-.4,1.2 -.1,.9,0,1.8,.1,2.7 1.1,9.8,1.6,19.7,1.4,29.6 0,0-14.6-28-18.3-28.1 -6.3-.2-.6,12.7,6.5,27.8 3.5,7.5-3.1,10.4,1.4,22.7 0,0,1.6,13.5,9.8,18.5 4.7,4.9,6,6.2,11,11.7 20.7,18.6,38,54.5,52.3,62.7 3.8,.7,7.1,2.7,15.7-4.5 0,0,1.8,19.6,15.3,32.4 -16.6-4.4-32.8-6.7-45.9,4.4 l-.2,0 c-9.9,9.2-16.1,21.3-17.4,33.8 -1.1,10.1,1,20.3,5.9,29.5 6,11.2,16.3,20.6,28.8,26.4 l0,.2 c.6,.2,1.1,.4,1.7,.6 .4,.2,.8,.3,1.1,.5 l.1-.1 c20,7.6,41.4,11.8,62.7,11.9 3.7,0,7.3,0,11-.2 l0-.1 c6.3-.5,12.5-1.7,18.6-3.5 10.1-3.2,19.5-8.3,27.7-15 3.2-2.5,6.3-5.2,9.3-8 6-5.6,11.5-11.7,16.5-18.2 2.1-2.5,3.9-5.1,5.5-7.9 2-3.6,3.6-7.5,5.3-11.2 1.7-3.8,3.5-7.5,5.1-11.3 1.3-3.2,2.5-6.5,3.9-9.7 2-4.3,4.4-8.3,6.9-12.3 1.4-2.2,2.7-4.4,4.4-6.3 2-2.4,4.3-4.5,6.4-6.9 .9-1,1.7-2.1,2.4-3.2 2.8-4.1,4.4-9.1,4.2-14.1 -.2-3.2-1.2-6.3-2.8-9.1 -1.8-3.2-4.5-5.9-7.6-7.9 -1.9-1.2-3.9-2.1-6-2.6 l-.4-.2 c1.6-2.5,3-5.1,3.9-7.9 1.9-5.6,2.4-11.8,.8-17.6 -1.6-5.7-5.2-10.9-10.3-13.9 -3-1.8-6.5-2.8-10-2.9 l-1.9-.4 c1.1-1.8,2.1-3.8,2.8-5.8 2.2-6.1,2.7-13,.7-19.2 -1-3.1-2.6-6-4.8-8.5 -2.2-2.4-4.9-4.4-7.9-5.5 -2.6-1-5.5-1.4-8.3-1.6 -3.3-.3-6.6-.4-10-.4 l-2.2,.1 c1.3-6.1,.7-12.7-1.9-18.4 -2-4.2-5-8-8.7-10.7 -3.5-2.6-7.7-4.4-12-5 -5.1-.6-10.3,.5-14.6,3.2 -1.5,.9-2.9,2-4.1,3.3 l-.1,0 c1.2-3.8,3.1-7.5,5.7-10.6 1.4-1.7,3-3.3,4.5-5 3.5-3.8,6.7-7.9,8.8-12.6 2-4.7,2.9-10.1,1.6-15.1 -.6-2.3-1.7-4.5-3.3-6.2 -2.4-2.5-6-3.7-9.5-4.1 -3.5-.4-7,.1-10.5,.3 -4.1,.3-8.3,.4-12.4,0 -4.3-.4-8.4-1.4-12.7-1.9 -3.1-.4-6.2-.6-9.2-1.4 -3.6-1-6.9-2.8-10.3-4.1 -5-2-10.3-2.9-15.7-3.1 z"/><path fill="#e90e8b" stroke="none" d="m120.6,58.8 c-2.2,.5-4.5,.9-6.8,1 -3.7,.1-7.5-.6-11.2,0 -1.1,.2-2.2,.5-3.2,.9 -1,.5-1.9,1.1-2.6,2 -1.1,1.3-1.6,3-2,4.6 -.4,1.7-.8,3.4-1.7,4.9 -1.1,1.7-2.8,3-4.1,4.5 -1.3,1.6-2.1,3.5-2.3,5.6 -.2,2,.2,4.1,1.1,5.9 l-2.1,3.5 c-.9,3.9-1.2,7.9-.9,11.9 .8,13,7.4,24.8,14.5,35.7 8.7,13.2,18.5,25.8,29.3,37.4 l0,23.4 0,0 c-3.5-4-6.9-8-10.4-12 -2.5-2.9-5-5.8-7.4-8.7 -4.3-4.9-8.6-9.8-12.7-14.8 -2.3-2.9-4.6-5.9-6.1-9.4 -3-7.1-2.4-15.3-5.2-22.5 -2.2-5.5-6.3-10.1-9-15.3 -3.2-6.4-4.3-13.6-6.1-20.6 -.4-1.4-.8-2.9-1.8-4 -.5-.5-1.2-1-1.9-1.2 -.3-.1-.6-.1-.8,0 -.5,0-.9,.2-1.4,.4 -.4,.2-.7,.6-.9,1 -.2,.4-.4,.8-.4,1.2 -.1,.9,0,1.8,.1,2.7 1.1,9.8,1.6,19.7,1.4,29.6 0,0-14.6-28-18.3-28.1 -6.3-.2-.6,12.7,6.5,27.8 3.5,7.5-3.1,10.4,1.4,22.7 0,0,1.6,13.5,9.8,18.5 4.7,4.9,6,6.2,11,11.7 20.7,18.6,38,54.5,52.3,62.7 3.8,.7,7.1,2.7,15.7-4.5 0,0,1.8,19.6,15.3,32.4 -16.6-4.4-32.8-6.7-45.9,4.4 l-.2,0 c-9.9,9.2-16.1,21.3-17.4,33.8 -1.1,10.1,1,20.3,5.9,29.5 2.6,4.9,6,9.4,10.1,13.4 17,3.8,37.9,1.8,52.6-7.3 7.8-4.8,9-4.9,14.4-11.9 4.1-5.2,.3-32.2,3.8-37.9 2.1-3.5,14.6,4.6,18.6,4.6 68-.7,17.6-40.7,16.7-95.3 -.2-13.5-9.9-30.9-18.1-41.7 -13.2-17.6-55.2-19.4-63.9-36.8 -4.8-9.6-11.9-21.1-16.7-30.6 -1.6-3.2,1.7-6.2,2.8-8.4 1.4-2.8-2.8-6.7-2.8-10.4 0-4.5,1.5-11.2,1-16.3 z"/><path d="m66,126.5 c0,0-13.1-29.7-18.3-28.1 -7.9,2.5-.6,12.7,6.5,27.8 3.5,7.5-3.1,10.4,1.4,22.7 0,0,1.6,13.5,9.8,18.5 4.7,4.9,6,6.2,11,11.7 20.7,18.6,38,54.5,52.3,62.7 3.8,.7,7.1,2.7,15.7-4.5 0,0,1.8,19.6,15.3,32.4 -16.8-4.5-33.4-6.8-46.5,5"/><path stroke-width="5.4" transform="matrix(1.131,0,0,0.99,-333.958,-228.967)" d="m395.8,507.9 c-8.7,9.2-14.3,21.5-15.4,34.1 -.9,10.2,.9,20.5,5.3,29.8 5.7,12.2,15.8,22.2,27.9,28"/><path transform="translate(-280.243,-233.942)" d="m411.1,597.9 c20.8,8.3,43.2,12.8,65.7,13 3.7,0,7.3,0,11-.3"/><path transform="translate(-280.243,-233.942)" d="m587.5,463.3 c2.1,.6,4.2,1.5,6,2.7 3.1,2,5.8,4.7,7.7,7.8 1.6,2.8,2.6,5.9,2.7,9.2 .3,5-1.4,9.9-4.1,14 -.7,1.1-1.6,2.2-2.5,3.2 -2,2.4-4.4,4.5-6.4,6.9 -1.6,2-3,4.2-4.3,6.4 -2.5,4-5,8-7,12.3 -1.4,3.2-2.6,6.4-3.9,9.6 -1.6,3.8-3.4,7.5-5.1,11.3 -1.7,3.8-3.2,7.6-5.2,11.2 -1.6,2.8-3.4,5.5-5.5,8 -5,6.5-10.6,12.6-16.6,18.1 -3,2.8-6.1,5.5-9.3,8.1 -8.2,6.7-17.6,11.8-27.7,14.9 -6.2,2-12.7,3.2-19.1,3.6"/><path transform="translate(-280.243,-233.942)" d="m542.2,379.4 c3.3,0,6.6,.1,9.9,.4 2.8,.3,5.6,.7,8.3,1.7 3.1,1.1,5.8,3.1,8,5.5 2.2,2.4,3.8,5.3,4.8,8.4 2,6.2,1.5,13.1-.8,19.2 -1.1,3-2.6,5.8-4.5,8.3 -2.5,3.1-5.8,5.6-9.6,7"/><path transform="translate(-280.243,-233.942)" d="m571.6,420.8 c3.5,.1,6.9,1.1,9.9,2.9 5.1,3,8.8,8.2,10.4,14 1.6,5.7,1.1,11.9-.8,17.5 -1,2.9-2.4,5.7-4.2,8.3"/><path transform="translate(-280.243,-233.942)" d="m409.6,434.5 c-2.8-10.8-1.1-22.7,4.7-32.2 5.8-9.5,15.5-16.6,26.4-19.2 3.5-.8,7.1-1.2,10.8-1.2 2.9-.1,5.8,.1,8.6,.7 2.8,.6,5.6,1.7,7.9,3.4 1.5,1.1,2.8,2.5,4.2,3.8 1.7,1.6,3.6,3,5,4.9 1.3,1.9,2.1,4.3,2,6.7"/><path fill="#f1e94d" stroke="none" d="m142.6,118.4 c-.8,9.5-4.9,20-7.1,29.9 -.1,.5-1.8,2.4-.9,2.9 .6,.4,7.7-8.6,8.5-9.6 6.5-7.8,18.4-18.9,24.4-27.2 6.6-9.1,13.9-16.7,19.1-26 1.9-3.4-22.2,.3-20.7-1.4 5.3-6.1,9.6-12.3,12.8-18.7 -6.8,1.8-18.6-10.5-28-8.1 -2,6.3-37.3,40-36.7,40.5 1.4,1.6,12.9,1.2,15,.7 l15.9-.2 z"/><path fill="#fff" d="M169.9,97.9 A19.5,19,0,0,1,150.3,116.9 19.5,19,0,0,1,130.8,97.9 19.5,19,0,0,1,150.3,78.9 19.5,19,0,0,1,169.9,97.9 Z"/><path transform="translate(-280.243,-233.942)" d="m425,470.9 c12.3-5.2,23.2-13.5,31.4-24 1.2-1.5,2.3-3.1,3.7-4.5 1.3-1.4,2.9-2.6,4.6-3.4 .8-.3,1.7-.6,2.5-.8 5.8-1.8,11-5.3,14.9-9.9"/><path transform="translate(-280.243,-233.942)" d="m493.3,360.3 c1.7-4.8,5.1-9,9.4-11.6 4.3-2.7,9.6-3.8,14.6-3.3 4.4,.5,8.5,2.3,12,5 3.7,2.8,6.7,6.5,8.7,10.8 4,8.6,3.4,19.3-1.6,27.3"/><path transform="translate(-280.243,-233.942)" d="m346.2,359 c-.5-9.1-1.2-18.1-2-27.2 -.1-1.1-.2-2.2,0-3.3 .1-.5,.3-1.1,.6-1.5 .3-.5,.7-.9,1.2-1.2 .7-.4,1.5-.5,2.2-.3 .7,.1,1.4,.5,2,1 1.2,1,1.8,2.4,2.4,3.8 2.5,6.8,2.5,14.4,5.5,21 2.4,5.4,6.7,9.9,8.9,15.4 1.5,3.6,2,7.4,2.6,11.2 .6,3.8,1.1,7.7,2.6,11.3 1.5,3.4,3.7,6.4,6.1,9.3 4.1,5.1,8.4,9.9,12.7,14.9 2.5,2.9,5,5.8,7.5,8.7 3.4,4,6.9,8,10.3,12"/><path transform="translate(-280.922,-235.981)" d="m409.5,412.7 c-10.7-11.7-20.5-24.2-29.3-37.4 -7.2-10.9-13.8-22.7-14.5-35.7 -.2-4,.1-8,1-11.9 l2-3.6 c-.9-1.8-1.3-3.9-1.1-5.8 .2-2,1-4,2.3-5.6 1.3-1.6,3-2.8,4.1-4.5 .9-1.5,1.3-3.2,1.7-4.9 .4-1.7,.9-3.4,2-4.7 .7-.9,1.6-1.5,2.7-1.9 1-.5,2.1-.8,3.1-1 3.7-.6,7.5,.1,11.2,0 3.4-.1,6.7-.9,10-1.6 5.1-1.1,10.2-2.2,15.3-2.9 10.7-1.5,21.9-1.8,31.9,2 3.5,1.3,6.8,3.2,10.3,4.2 3,.8,6.1,1,9.3,1.4 4.2,.5,8.4,1.5,12.6,1.9 4.1,.4,8.3,.3,12.4,0 3.5-.3,7-.7,10.5-.3 3.5,.4,7,1.6,9.5,4 1.7,1.7,2.7,3.9,3.3,6.2 1.3,5,.5,10.4-1.6,15.2 -2,4.7-5.3,8.9-8.7,12.6 -1.5,1.6-3.1,3.2-4.6,5 -2.5,3.1-4.5,6.7-5.6,10.5"/><path transform="matrix(0.876,0,0,0.876,-229.818,-198.132)" d="m386.7,306.2 c-.5-.6-1.2-1.1-2-1.3 -.8-.2-1.6-.2-2.4,.2 -.8,.3-1.4,.8-1.8,1.4 -.5,.7-.7,1.5-.8,2.3 0,.6,.1,1.2,.5,1.6 .2,.2,.4,.4,.7,.5 .3,.1,.6,.1,.9,.1 .4-.1,.7-.4,.9-.7 .2-.3,.4-.7,.6-1 .8-1.3,2-2.4,3.4-3.1 z"/><path fill="#2aabe2" stroke-width="2.8" transform="translate(-280.243,-233.942)" d="m434.1,328.3 c-2.1-.9-4.5-1-6.7-.2 -1.4,.5-2.8,1.5-3.7,2.7 -1,1.2-1.6,2.7-1.6,4.3 -.1,1.5,.3,3.1,1.1,4.4 .8,1.3,2.1,2.3,3.6,2.8 1.3,.4,2.8,.4,4.1,0 1.4-.4,2.6-1.2,3.5-2.2 1.4-1.5,2.2-3.6,2.3-5.6 0-2.1-.7-4.1-2.1-5.7"/><path d="m158.3,268.2 c12.7,11.1,10.8,5.1,20.6,23.9 2.7,5.2,5.4,13.8,5.1,19.3"/><path d="m177.9,290 c5.1,2.2,8.4,6.6,14.1,7.8 23,5.3,42.3,2.2,50.3-21.8"/><path d="m226.2,296.3 c29.5-6.5,26.3-18.4,32.8-26.8"/><path d="m155.2,317.8 c6.9-6,1.3-14.7-4.4-18.2 -7.2-4.4-22.9,4.9-23.9,14.5 -2.4,25.3,41.5,33.1,51.9,14 3-5.5,5.1-15.3,5.2-17.7"/><path d="m88,87.9 c3.9,5.7,13.2,12.3,17.1,22.7 .9,1.9,4.4,7.3,5,9 1.5,4.5,9.1,15.5,14.7,10"/></g></symbol>
+  </svg>
+
   <main>
 
     <section id="loading">
@@ -166,7 +289,8 @@ SPDX-License-Identifier: GPLv3
 
     <section id="unlock" hidden>
       <div class="center">
-        <h1>μChameleon</h1>
+        <svg class="logo big" aria-hidden="true"><use href="#logo"></use></svg>
+        <h1 class="name">μChameleon</h1>
         <p class="hint">Pedal <span class="pid"></span></p>
       </div>
       <div>
@@ -178,8 +302,9 @@ SPDX-License-Identifier: GPLv3
     </section>
 
     <section id="setup" hidden>
-      <div>
-        <h1>Set up your pedal</h1>
+      <div class="center">
+        <svg class="logo big" aria-hidden="true"><use href="#logo"></use></svg>
+        <h1>Set up your μChameleon</h1>
         <p class="hint">Pedal <span class="pid"></span> is using its default passwords.</p>
       </div>
       <div>
@@ -233,13 +358,18 @@ SPDX-License-Identifier: GPLv3
 
     <section id="settings" hidden>
       <div class="row">
-        <h1>μChameleon</h1>
+        <div class="brand">
+          <svg class="logo small" aria-hidden="true"><use href="#logo"></use></svg>
+          <h1>μChameleon</h1>
+        </div>
         <button id="remotebtn">Remote access</button>
       </div>
       <div>
         <label for="program">Program</label>
         <select id="program"></select>
+        <p class="hint" id="pdesc"></p>
       </div>
+      <svg id="pedal" class="pd" viewBox="224 340 346 442" role="img"></svg>
       <div>
         <div class="row">
           <label for="in">Input gain</label>
@@ -275,7 +405,10 @@ SPDX-License-Identifier: GPLv3
 
     <section id="remote" hidden>
       <div class="row">
-        <h1>Remote access</h1>
+        <div class="brand">
+          <svg class="logo small" aria-hidden="true"><use href="#logo"></use></svg>
+          <h1>Remote access</h1>
+        </div>
         <button id="backbtn">Back</button>
       </div>
       <div>
@@ -729,6 +862,136 @@ SPDX-License-Identifier: GPLv3
       }
     };
 
+    // The icon of the page is the logo, on a light tile so that it can be seen on any tab
+    (function () {
+      var svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='-37.5 -15.75 360 360'>" +
+        "<rect x='-37.5' y='-15.75' width='360' height='360' rx='72' fill='#f3f3ef'/>" +
+        $("logo").innerHTML + "</svg>";
+      document.querySelector("link[rel=icon]").href = "data:image/svg+xml," + encodeURIComponent(svg);
+    })();
+
+    // The drawing of the pedal, with the labels that the program holds in its docstring
+    var NS = "http://www.w3.org/2000/svg";
+    var SPOT = {
+      p0: [283.5, 426.3], p1: [396.9, 528.4], p2: [510.2, 426.3], led: [396.9, 426.3],
+      s0: [283.5, 528.4], s1: [510.2, 528.4], b0: [283.5, 727.4], b1: [510.2, 727.4],
+    };
+
+    function node(parent, tag, cls, attrs, text) {
+      var element = document.createElementNS(NS, tag);
+      if (cls) {
+        element.setAttribute("class", cls);
+      }
+      for (var key in attrs) {
+        element.setAttribute(key, attrs[key]);
+      }
+      if (text !== undefined) {
+        element.textContent = text;
+      }
+      parent.appendChild(element);
+      return element;
+    }
+
+    function polar(c, r, degrees) {
+      var a = (degrees - 90) * Math.PI / 180;
+      return [c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)];
+    }
+
+    // The labels that are known, then the ones of a pedal that isn't labelled
+    function labels(known, count, fallback) {
+      var list = (known || []).slice(0, count);
+      return list.concat(fallback.slice(list.length));
+    }
+
+    function words(parent, c, text, y, cls) {
+      node(parent, "text", cls, {x: c[0], y: y}, text);
+    }
+
+    function knob(parent, c, steps) {
+      var from = polar(c, 42, -150);
+      var to = polar(c, 42, 150);
+      node(parent, "path", "ring", {d: "M" + from + "A42,42 0 1 1 " + to});
+      for (var i = 0; i < steps; i++) {
+        var a = -150 + 300 * i / (steps - 1);
+        var p = polar(c, 50, a);
+        var q = polar(c, 56, a);
+        node(parent, "line", "tick", {x1: p[0], y1: p[1], x2: q[0], y2: q[1]});
+      }
+      var tip = polar(c, 22, -60);
+      node(parent, "circle", "cap", {cx: c[0], cy: c[1], r: 28});
+      node(parent, "line", "pin", {x1: c[0], y1: c[1], x2: tip[0], y2: tip[1]});
+    }
+
+    function toggle(parent, c, off, on) {
+      node(parent, "circle", "cap", {cx: c[0], cy: c[1], r: 11});
+      node(parent, "line", "pin", {x1: c[0], y1: c[1], x2: c[0] - 9, y2: c[1] - 16});
+      node(parent, "text", "t e", {x: c[0] - 20, y: c[1] + 4}, off);
+      node(parent, "text", "t s", {x: c[0] + 20, y: c[1] + 4}, on);
+    }
+
+    function footswitch(parent, c) {
+      node(parent, "circle", "cap", {cx: c[0], cy: c[1], r: 30});
+      node(parent, "circle", "ring", {cx: c[0], cy: c[1], r: 20, "stroke-width": 2});
+    }
+
+    function drawPedal(file, info) {
+      var svg = $("pedal");
+      var title = (info.title || file.replace(/\.py$/, "")).toUpperCase();
+      var knobs = labels(info.knobs, 3, ["POT0", "POT1", "POT2"]);
+      var left = labels(info.left_switch, 3, ["SW0", "OFF", "ON"]);
+      var right = labels(info.right_switch, 3, ["SW1", "OFF", "ON"]);
+      var feet = labels(info.footswitches, 2, ["BTN0", "BTN1"]);
+      var modes = info.modes;
+      var steps = info.knob_steps >= 2 ? info.knob_steps : 0;
+
+      svg.textContent = "";
+      svg.setAttribute("aria-label", "The controls of " + title);
+      node(svg, "rect", "body", {x: 226, y: 342, width: 342, height: 438, rx: 18});
+      node(svg, "text", "i", {x: 397, y: 384, "font-size": 16}, "μChameleon");
+
+      knob(svg, SPOT.p0, 0);
+      knob(svg, SPOT.p2, 0);
+      knob(svg, SPOT.p1, steps);
+      node(svg, "circle", "led", {cx: SPOT.led[0], cy: SPOT.led[1], r: 9});
+      words(svg, SPOT.p0, knobs[0], 482);
+      words(svg, SPOT.p2, knobs[2], 482);
+      words(svg, SPOT.p1, knobs[1], steps ? 594 : 584);
+
+      if (modes) {
+        // Four rows for the positions of the two switches, which have no labels of their own
+        toggle(svg, SPOT.s0, "0", "1");
+        toggle(svg, SPOT.s1, "0", "1");
+        modes = labels(modes, 4, ["", "", "", ""]);
+        for (var row = 0; row < 4; row++) {
+          var y = 600 + row * 15;
+          [[337, 15], [352, 15], [367, 90]].forEach(function (cell) {
+            node(svg, "rect", "grid", {x: cell[0], y: y, width: cell[1], height: 15});
+          });
+          node(svg, "text", "t", {x: 344.5, y: y + 11}, row >> 1);
+          node(svg, "text", "t", {x: 359.5, y: y + 11}, row & 1);
+          node(svg, "text", "t s", {x: 371, y: y + 11}, modes[row]);
+        }
+        node(svg, "text", "i", {x: 397, y: 690, "font-size": 22}, title);
+      } else {
+        toggle(svg, SPOT.s0, left[1], left[2]);
+        toggle(svg, SPOT.s1, right[1], right[2]);
+        words(svg, SPOT.s0, left[0], 584);
+        words(svg, SPOT.s1, right[0], 584);
+        node(svg, "text", "i", {x: 397, y: 650, "font-size": 26}, title);
+      }
+
+      footswitch(svg, SPOT.b0);
+      footswitch(svg, SPOT.b1);
+      words(svg, SPOT.b0, feet[0], 665);
+      words(svg, SPOT.b1, feet[1], 665);
+    }
+
+    function describe(file) {
+      var info = (S.programs || {})[file] || {};
+      $("pdesc").textContent = info.description || "";
+      drawPedal(file, info);
+    }
+
     // Settings
     var dirty = {};
     var timer = null;
@@ -745,14 +1008,17 @@ SPDX-License-Identifier: GPLv3
       S.schema = data.schema;
       S.values = data.values;
       S.remote = data.remote;
+      S.programs = data.programs || {};
       var values = data.values;
       var schema = data.schema;
 
       $("program").textContent = "";
       schema.PROGRAM.choices.forEach(function (program) {
-        option($("program"), program, program.replace(/\.py$/, ""));
+        var info = S.programs[program] || {};
+        option($("program"), program, info.title || program.replace(/\.py$/, ""));
       });
       $("program").value = values.PROGRAM;
+      describe(values.PROGRAM);
 
       GAINS.forEach(function (gain) {
         var element = $(gain[0]);
@@ -815,9 +1081,12 @@ SPDX-License-Identifier: GPLv3
     });
 
     $("program").onchange = async function () {
+      describe($("program").value);
       var r = await put({PROGRAM: $("program").value}, true);
       if (r.status !== 200) {
         $("gerr").textContent = failure(r);
+        $("program").value = S.values.PROGRAM;
+        describe(S.values.PROGRAM);
         return;
       }
       waitForPedal("Loading the program…");
