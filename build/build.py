@@ -17,13 +17,16 @@ from circup.commands import main as circup_cli
 
 ASSET_DIRS = [
     "programs",
-    "samples"
+    "samples",
+    "www"
 ]
 
 SRC_FILES = [
     "boot.py",
     "code.py",
     "gate.py",
+    "remote.py",
+    "settings.py",
     "settings.toml",
     "uchameleon.py"
 ]

@@ -5,8 +5,10 @@
 import microcontroller
 import os
 import supervisor
+import sys
 import time
 
+import settings
 from uchameleon import uChameleon
 
 KEY = "PROGRAM"
@@ -16,30 +18,9 @@ _programs = None
 
 def _save(value: str) -> None:
     try:
-        import storage
-        import toml
-    except ImportError:
-        pass
-    else:
-        try:
-            with open("/settings.toml", "r") as f:
-                data = toml.load(f)
-            data[KEY] = value
-
-            try:
-                storage.remount("/", readonly=False)
-            except RuntimeError:
-                pass
-
-            with open("/settings.toml", "w") as f:
-                toml.dump(data, f)
-            
-            try:
-                storage.remount("/", readonly=True)
-            except RuntimeError:
-                pass
-        except RuntimeError:
-            pass
+        settings.save({KEY: value})
+    except (OSError, RuntimeError):
+        pass  # the program still loads, it just isn't remembered after a restart
 
 def _valid(filename: str) -> bool:
     if type(filename) is not str or not filename or filename.startswith(".") or filename.startswith("_") or not filename.endswith(".py"):
@@ -61,6 +42,94 @@ def get_default() -> str|None:
 def get_current() -> str|None:
     program = os.getenv(KEY)
     return program if _valid(program) else get_default()
+
+# The labels of a program are in the docstring at the top of its file. They are read from the text,
+# without importing the program, and only as far as the end of the docstring.
+INFO_LINES = 40  # most lines read from a file
+INFO_TEXT = 40  # most characters of a title, a description or a label
+INFO_KEYS = {
+    # the key of a line in the docstring: (name in the info, most values, a number)
+    "knobs": ("knobs", 3, False),
+    "left switch": ("left_switch", 3, False),
+    "right switch": ("right_switch", 3, False),
+    "modes": ("modes", 4, False),
+    "footswitches": ("footswitches", 2, False),
+    "knob steps": ("knob_steps", 1, True),
+}
+_info = {}
+
+def parse_info(lines) -> dict:
+    """Reads the title, the description and the labels from the lines of a program. A line of the
+    docstring is "key: value, value", after a title line and a description paragraph. Whatever
+    can't be read is left out, and a file without a docstring gives an empty dict."""
+    quotes = '"' * 3
+    i = 0
+    while i < len(lines) and (lines[i].strip() == "" or lines[i].startswith("#")):
+        i += 1
+    if i >= len(lines) or not lines[i].startswith(quotes):
+        return {}
+
+    # Everything up to the closing quotes
+    body = []
+    for line in lines[i:]:
+        if len(body) == 0:
+            line = line[len(quotes):]
+        end = line.find(quotes)
+        body.append(line if end < 0 else line[:end])
+        if end >= 0:
+            break
+    else:
+        return {}  # not closed within the lines that were read
+
+    info = {}
+    title = body[0].strip()[:INFO_TEXT]
+    if title:
+        info["title"] = title
+    j = 1
+    while j < len(body) and body[j].strip() == "":
+        j += 1
+    description = []
+    while j < len(body) and body[j].strip() != "":
+        description.append(body[j].strip())
+        j += 1
+    if description:
+        info["description"] = " ".join(description)[:INFO_TEXT * 4]
+    for line in body[j:]:
+        key, colon, value = line.partition(":")
+        key = key.strip().lower()
+        if not colon or key not in INFO_KEYS:
+            continue
+        name, count, number = INFO_KEYS[key]
+        values = [x.strip()[:INFO_TEXT] for x in value.split(",") if x.strip()][:count]
+        if not values:
+            continue
+        if number:
+            try:
+                info[name] = int(values[0])
+            except ValueError:
+                pass
+        else:
+            info[name] = values
+    return info
+
+def get_info(filename: str) -> dict:
+    """The info of a program (see parse_info). It is read once from the file."""
+    if filename not in _info:
+        info = {}
+        if _valid(filename):
+            try:
+                lines = []
+                with open("/".join((DIR, filename)), "r") as f:
+                    while len(lines) < INFO_LINES:
+                        line = f.readline()
+                        if not line:
+                            break
+                        lines.append(line.rstrip("\r\n"))
+                info = parse_info(lines)
+            except (OSError, ValueError):
+                pass  # an unreadable program is listed without labels
+        _info[filename] = info
+    return _info[filename]
 
 def get_next() -> str|None:
     program = get_current()
@@ -91,6 +160,25 @@ def load(program: str|None = None, save: bool = True) -> None:
 def load_next(save: bool = True) -> None:
     load(get_next(), save)
 
+_remote = None  # the remote control, or False if the pedal doesn't have one
+def _update_remote(device: uChameleon) -> None:
+    global _remote
+    if _remote is False:
+        return
+    try:
+        if _remote is None:
+            import remote
+            _remote = remote.start(device, sys.modules[__name__]) or False
+        if _remote:
+            _remote.update()
+    except Exception:
+        # Without wifi, or when it fails, the pedal still has to play
+        _remote = False
+        try:
+            device.hold_leds(None)
+        except Exception:
+            pass
+
 _first_update = True
 _armed = False
 _left_long_press = False
@@ -106,6 +194,10 @@ def update(device: uChameleon) -> None:
             time.sleep(0.2)
             device.leds = False
             time.sleep(0.2)
+
+    # Before the footswitches are looked at, as the one that confirms the setup of the remote control
+    # restarts the pedal and must not be taken for anything else
+    _update_remote(device)
 
     if not _armed:
         # The footswitches are usually still held from the long press that loaded this program. A
