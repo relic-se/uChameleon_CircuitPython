@@ -718,7 +718,7 @@ def test_the_settings_tell_the_version(pedal, client, tmp_path, monkeypatch):
     assert body["version"] == "1.2.3"
 
 
-# The captive portal
+# The names of the pedal on its own network
 
 IP = bytes([192, 168, 4, 1])
 
@@ -728,8 +728,9 @@ def dns_query(name="example.com", kind=1, ident=0x1234, flags=0x0100):
     return ident.to_bytes(2, "big") + flags.to_bytes(2, "big") + b"\x00\x01\x00\x00\x00\x00\x00\x00" + labels + b"\x00" + kind.to_bytes(2, "big") + b"\x00\x01"
 
 
-def test_every_name_is_answered_with_the_address_of_the_pedal():
-    query = dns_query("connectivitycheck.gstatic.com")
+@pytest.mark.parametrize("name", ["uchameleon.local", "uchameleon.internal", "UChameleon.Local"])
+def test_the_names_of_the_pedal_are_answered_with_its_address(name):
+    query = dns_query(name)
     reply = remote.dns_answer(query, IP)
     assert reply[:2] == query[:2]  # the same question id
     assert reply[2:4] == b"\x81\x80"  # an answer
@@ -738,9 +739,24 @@ def test_every_name_is_answered_with_the_address_of_the_pedal():
     assert reply.endswith(IP) and reply[len(query):len(query) + 2] == b"\xc0\x0c"
 
 
-def test_a_name_that_is_not_asked_for_as_an_address_gets_an_empty_answer():
-    reply = remote.dns_answer(dns_query(kind=28), IP)  # AAAA
-    assert reply[6:8] == b"\x00\x00" and not reply.endswith(IP)
+@pytest.mark.parametrize("name", [
+    "example.com", "connectivitycheck.gstatic.com", "captive.apple.com", "uchameleon.com", "uchameleon",
+    "www.uchameleon.local", "x.uchameleon.internal", "local", "uchameleon.local.example.com",
+])
+def test_no_other_name_is_answered_with_an_address(name):
+    reply = remote.dns_answer(dns_query(name), IP)
+    assert reply[2:4] == b"\x81\x83"  # no such name
+    assert reply[6:8] == b"\x00\x00" and IP not in reply
+
+
+def test_a_name_of_the_pedal_that_is_asked_for_as_ipv6_gets_an_empty_answer():
+    reply = remote.dns_answer(dns_query("uchameleon.local", kind=28), IP)  # AAAA
+    assert reply[2:4] == b"\x81\x80" and reply[6:8] == b"\x00\x00" and IP not in reply
+
+
+def test_a_name_that_is_not_text_is_not_answered_with_an_address():
+    query = b"\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00" + b"\x03\xff\xfe\xfd" + b"\x00\x00\x01\x00\x01"
+    assert remote.dns_answer(query, IP)[2:4] == b"\x81\x83"
 
 
 @pytest.mark.parametrize("data", [
@@ -790,15 +806,10 @@ class Pool:
 
 
 def test_the_dns_answers_what_waits_and_stops_when_nothing_does():
-    udp = Udp([(dns_query("a.com"), ("192.168.4.2", 5000)), (b"junk", ("192.168.4.2", 5001)), (dns_query("b.com"), ("192.168.4.3", 5002))])
+    udp = Udp([(dns_query("uchameleon.local"), ("192.168.4.2", 5000)), (b"junk", ("192.168.4.2", 5001)), (dns_query("uchameleon.internal"), ("192.168.4.3", 5002))])
     dns = remote.Dns(Pool(udp), "192.168.4.1")
     dns.poll()
     assert udp.bound == ("0.0.0.0", 53) and udp.blocking is False
     assert [address for _, address in udp.sent] == [("192.168.4.2", 5000), ("192.168.4.3", 5002)]
     dns.poll()  # nothing waits: no error
     assert len(udp.sent) == 2
-
-
-def test_the_probes_of_the_phones_and_computers_are_known():
-    for path in ("/generate_204", "/hotspot-detect.html", "/connecttest.txt"):
-        assert path in remote.PORTAL_PATHS

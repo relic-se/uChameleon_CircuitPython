@@ -494,41 +494,38 @@ class Api:
         return 200, {"restart": True}
 
 
-# The captive portal of the pedal's own network: a phone or computer that joins it asks for a few
-# well known addresses to find out if it has internet. The pedal answers every name with its own
-# address, and sends those requests to the page, so that the page opens by itself as a sign-in page.
+# The names of the pedal on its own network, so that nobody has to know its address. The pedal answers
+# for these two and no other name: it isn't a DNS server for anything else.
 
-PORTAL_PATHS = (
-    "/generate_204",  # Android
-    "/gen_204",
-    "/hotspot-detect.html",  # Apple
-    "/library/test/success.html",
-    "/connecttest.txt",  # Windows
-    "/ncsi.txt",
-    "/redirect",
-    "/canonical.html",  # Firefox
-    "/success.txt",
-    "/check_network_status.txt",
-)
+NAMES = ("uchameleon.local", "uchameleon.internal")
 
 
-def dns_answer(query: bytes, ip: bytes) -> bytes|None:
-    """The answer to a DNS question, which says that the name is at ip whatever it is. Returns None
-    for something that isn't a question. Names that aren't asked for as an address get no answer."""
+def dns_answer(query: bytes, ip: bytes, names: tuple = NAMES) -> bytes|None:
+    """The answer to a DNS question: the address of the pedal if the name is one of names, and "no such
+    name" for any other. Returns None for something that isn't a question. A name of the pedal that is
+    asked for as something else than an address (IPv6) gets an empty answer."""
     if len(query) < 17 or query[2] & 0xF8 or query[4:6] != b"\x00\x01":  # a standard query of one question
         return None
     i = 12
+    labels = []
     while i < len(query) and query[i]:
         if query[i] & 0xC0:  # a compressed name can't be in the question
             return None
+        labels.append(query[i + 1:i + 1 + query[i]])
         i += query[i] + 1
     end = i + 5  # the zero that ends the name, then the type and the class
     if end > len(query):
         return None
+    try:
+        name = ".".join(str(label, "utf-8") for label in labels).lower()
+    except ValueError:
+        name = ""
+    known = name in names
     is_address = query[i + 1:i + 3] == b"\x00\x01"
-    reply = query[:2] + b"\x81\x80\x00\x01" + (b"\x00\x01" if is_address else b"\x00\x00") + b"\x00\x00\x00\x00"
+    flags = b"\x81\x80" if known else b"\x81\x83"  # the second is "no such name"
+    reply = query[:2] + flags + b"\x00\x01" + (b"\x00\x01" if known and is_address else b"\x00\x00") + b"\x00\x00\x00\x00"
     reply += query[12:end]
-    if is_address:
+    if known and is_address:
         reply += b"\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x3c\x00\x04" + ip
     return reply
 
@@ -573,7 +570,7 @@ class Remote:
         isn't possible."""
         import socketpool
         import wifi
-        from adafruit_httpserver import Server, Request, Response, JSONResponse, FileResponse, Redirect
+        from adafruit_httpserver import Server, Request, Response, JSONResponse, FileResponse
 
         host = self._connect(wifi)
         if host is None:
@@ -617,16 +614,9 @@ class Remote:
             return FileResponse(request, "index.html", "/www", headers={"Cache-Control": "no-store"})
 
         if self._ap:
-            # Joining the network of the pedal opens its page as the sign-in page of the network
-            pool = socketpool.SocketPool(wifi.radio)
-
-            def portal(request: Request) -> Response:
-                return Redirect(request, "http://" + host + "/")
-
-            for path in PORTAL_PATHS:
-                server.route(path, "GET")(portal)
+            # uchameleon.local and uchameleon.internal are the pedal on its own network
             try:
-                self._dns = Dns(pool, host)
+                self._dns = Dns(socketpool.SocketPool(wifi.radio), host)
             except Exception:  # without it the page is still at the address of the pedal
                 self._dns = None
 
