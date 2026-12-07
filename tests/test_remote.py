@@ -345,6 +345,7 @@ def test_the_setup_is_not_saved_until_the_footswitch_is_pressed():
         "REMOTE_AP_SSID": "My pedal",
         "CIRCUITPY_WIFI_SSID": None,
         "CIRCUITPY_WIFI_PASSWORD": None,
+        "REMOTE_IP": None,
     }]
     assert pedal.resets == 0  # the page gets to see that it worked first
     pedal.finish()
@@ -451,7 +452,7 @@ def test_the_settings_do_not_contain_a_password(pedal, client):
     text = json.dumps(data)
     for secret in (PASSWORD, NETWORK, "wifi secret"):
         assert secret not in text
-    assert data["remote"] == {"mode": "wifi", "ap_ssid": "Mine", "wifi_ssid": "Home"}
+    assert data["remote"] == {"mode": "wifi", "ap_ssid": "Mine", "wifi_ssid": "Home", "wifi_ip": "", "name": "uchameleon-" + remote.device_id(UID).lower() + ".local"}
 
 
 def test_the_settings_describe_each_program(client):
@@ -560,6 +561,7 @@ def test_a_new_pedal_password_is_sent_hidden_and_saved(pedal, client):
         "REMOTE_AP_SSID": "Renamed",
         "CIRCUITPY_WIFI_SSID": None,
         "CIRCUITPY_WIFI_PASSWORD": None,
+        "REMOTE_IP": None,
     }]
     assert pedal.resets == 0
     pedal.finish()
@@ -865,3 +867,102 @@ def test_the_output_stays_on_when_nothing_is_written(pedal, client):
     client.request("PUT", "/api/settings", {"values": {"INPUT_GAIN": 12.0}, "persist": False})
     client.request("PUT", "/api/settings", {"values": {"PROGRAM": "distortion.py"}})  # already loaded
     assert pedal.device.muted is False
+
+
+# Finding the pedal on a wifi network
+
+def test_the_pedal_says_its_name_to_the_page(pedal):
+    name = "uchameleon-" + remote.device_id(UID).lower()
+    assert remote.host_name(UID) == name
+    assert pedal.api.hello()["name"] == name + ".local"
+
+
+@pytest.mark.parametrize("value", ["192.168.1.50", " 10.0.0.7 ", "172.16.254.2"])
+def test_a_fixed_address_is_accepted(value):
+    assert remote.parse_ip(value) == value.strip()
+
+
+@pytest.mark.parametrize("value", [
+    "", "192.168.1", "192.168.1.256", "a.b.c.d", "192.168.1.1.1", "0.0.0.0", "127.0.0.1", "224.0.0.1",
+    "192.168.1.0", "192.168.1.255", "192.168.-1.5", 5, None, "1234.1.1.1",
+])
+def test_an_address_that_can_not_be_the_pedal_is_refused(value):
+    with pytest.raises(ValueError):
+        remote.parse_ip(value)
+
+
+def test_a_fixed_address_is_saved_with_the_wifi(pedal, client):
+    counter = client.counter + 1
+    body = {"mode": "wifi", "wifi_ssid": "Home", "wifi_password": client.mask("wifi", "pw", counter), "wifi_ip": "192.168.1.50"}
+    assert client.request("PUT", "/api/remote", body)[0] == 200
+    assert pedal.saves[0]["REMOTE_IP"] == "192.168.1.50"
+
+
+def test_an_empty_fixed_address_goes_back_to_the_router_choosing(pedal, client):
+    counter = client.counter + 1
+    body = {"mode": "wifi", "wifi_ssid": "Home", "wifi_password": client.mask("wifi", "pw", counter), "wifi_ip": ""}
+    assert client.request("PUT", "/api/remote", body)[0] == 200
+    assert pedal.saves[0]["REMOTE_IP"] is None
+
+
+def test_the_fixed_address_is_kept_when_the_page_does_not_send_it(pedal, client):
+    counter = client.counter + 1
+    body = {"mode": "wifi", "wifi_ssid": "Home", "wifi_password": client.mask("wifi", "pw", counter)}
+    client.request("PUT", "/api/remote", body)
+    assert "REMOTE_IP" not in pedal.saves[0]
+
+
+def test_a_bad_fixed_address_is_not_saved(pedal, client):
+    body = {"mode": "wifi", "wifi_ssid": "Home", "wifi_ip": "300.1.1.1"}
+    assert client.request("PUT", "/api/remote", body)[0] == 400
+    assert pedal.saves == []
+
+
+def test_the_pedal_name_is_answered_on_its_own_network():
+    name = remote.host_name(UID) + ".local"
+    names = remote.NAMES + (name,)
+    assert remote.dns_answer(dns_query(name), IP, names).endswith(IP)
+    assert remote.dns_answer(dns_query("uchameleon.internal"), IP, names).endswith(IP)
+    assert remote.dns_answer(dns_query("uchameleon-0000.local"), IP, names)[2:4] == bytes([0x81, 0x83])
+
+
+class Radio:
+    def __init__(self, ip="192.168.1.77"):
+        self.ipv4_address = ip
+        self.ipv4_subnet = "255.255.255.0"
+        self.ipv4_gateway = "192.168.1.1"
+        self.ipv4_dns = "192.168.1.1"
+        self.set = None
+
+    def set_ipv4_address(self, **kwargs):
+        self.set = kwargs
+
+
+class Wifi:
+    def __init__(self, radio):
+        self.radio = radio
+
+
+def fix_address(monkeypatch, ip, radio):
+    monkeypatch.setattr(remote.settings, "get", lambda key, default=None: ip if key == "REMOTE_IP" else default)
+    remote.Remote(None, None, uid=UID, api=object())._fix_address(Wifi(radio))
+
+
+def test_the_chosen_address_is_set_with_the_mask_and_gateway_of_the_router(monkeypatch):
+    radio = Radio()
+    fix_address(monkeypatch, "192.168.1.50", radio)
+    assert str(radio.set["ipv4"]) == "192.168.1.50"
+    assert radio.set["netmask"] == "255.255.255.0" and radio.set["gateway"] == "192.168.1.1"
+
+
+def test_nothing_is_set_without_a_chosen_address_or_when_it_is_already_the_one(monkeypatch):
+    for ip, current in ((None, "192.168.1.77"), ("", "192.168.1.77"), ("192.168.1.50", "192.168.1.50")):
+        radio = Radio(current)
+        fix_address(monkeypatch, ip, radio)
+        assert radio.set is None
+
+
+def test_a_radio_that_refuses_the_address_leaves_the_one_of_the_router(monkeypatch):
+    radio = Radio()
+    radio.set_ipv4_address = lambda **kwargs: (_ for _ in ()).throw(RuntimeError("no"))
+    fix_address(monkeypatch, "192.168.1.50", radio)  # doesn't raise

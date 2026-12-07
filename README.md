@@ -14,12 +14,12 @@ To use it, flash the board with the `raspberry_pi_pico2_w` build of CircuitPytho
 ### First connection
 
 1. Join the network `uChameleon_XXXX` with the password `uchameleon_XXXX`. XXXX is the last four characters of the id of your board, so each pedal has its own.
-2. The page of the pedal opens by itself as the sign-in page of the network, as it does for the wifi of a hotel. If it doesn't, open http://uchameleon.internal. The pedal answers for that name and for the connectivity checks of phones and computers, and for no other name. The address of the pedal, http://192.168.4.1, works too.
+2. The page of the pedal opens by itself as the sign-in page of the network, as it does for the wifi of a hotel. If it doesn't, open http://uchameleon.internal or http://uchameleon-XXXX.local (XXXX is the id of your board, in lowercase). The pedal answers for those names and for the connectivity checks of phones and computers, and for no other name. The address of the pedal, http://192.168.4.1, works too.
 3. Choose a pedal password and a new network password. The default network password can't be kept. You can also have the pedal join your wifi network instead of making its own.
 4. When both LEDs of the pedal blink, press the left footswitch within 30 seconds. This shows that you have the pedal in your hands, and it is why the pedal can't be taken over by someone in range who knows the default password.
 5. The pedal restarts. Join the network again with the new password, open the page and unlock it with the pedal password.
 
-If the pedal joins your own wifi network, `uchameleon.internal` doesn't exist there, because it is answered by the pedal's own network. Open `http://uchameleon-XXXX.local` instead (XXXX is the id of your board, in lowercase), which works on most phones and computers, or the address that your router gives the pedal.
+If the pedal joins your own wifi network, `uchameleon.internal` doesn't exist there, because the pedal's own network answers it. The pedal is at `http://uchameleon-XXXX.local` instead, which works on most phones and computers, and it tells your router the name `uchameleon-XXXX`, so the router may show and resolve it too. The page says which name to open before the pedal restarts. The wifi form also has an optional fixed address, such as `192.168.1.50`: the pedal takes it instead of the one that the router chooses, so you know the address before the restart. Choose one that no other device has, outside the range that your router hands out. Set `REMOTE_IP` in `settings.toml` to do the same by hand.
 
 The page changes the program, the input and output gain, the sample rate, mono and USB audio, and the wifi settings. The program and the gains apply right away. The rest are written to `settings.toml` and apply when the pedal restarts, which the page does for you. Set `REMOTE = false` in `settings.toml` to turn wifi off.
 

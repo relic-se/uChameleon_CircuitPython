@@ -76,6 +76,24 @@ def device_id(uid: bytes|None = None) -> str:
     return binascii.hexlify(bytes(uid)[-2:]).decode().upper()
 
 
+def host_name(uid: bytes|None = None) -> str:
+    """The name of the pedal on a network, like uchameleon-3f2a. It is the name that the router is
+    told, and with .local added it is the name that is announced over mDNS."""
+    return "uchameleon-" + device_id(uid).lower()
+
+
+def parse_ip(value: Any) -> str:
+    """Checks the address that the player chose for the pedal on their wifi network. Returns it as
+    text, or raises ValueError."""
+    parts = value.strip().split(".") if type(value) is str else []
+    if len(parts) != 4 or not all(p.isdigit() and len(p) <= 3 for p in parts):
+        raise ValueError("The fixed address must be four numbers like 192.168.1.50")
+    numbers = [int(p) for p in parts]
+    if max(numbers) > 255 or numbers[0] in (0, 127) or numbers[0] >= 224 or numbers[3] in (0, 255):
+        raise ValueError("That can't be the address of the pedal")
+    return ".".join(str(n) for n in numbers)
+
+
 def default_ssid(uid: bytes|None = None) -> str:
     return "uChameleon_" + device_id(uid)
 
@@ -222,10 +240,14 @@ def parse_remote(data: dict, complete: bool, uid: bytes|None = None) -> dict:
         if type(password) is not str or len(password) > MAX_PASSWORD:
             raise ValueError("The wifi password must be at most {} characters".format(MAX_PASSWORD))
         result["CIRCUITPY_WIFI_PASSWORD"] = password
+        ip = data.get("wifi_ip")
+        if "wifi_ip" in data:  # empty goes back to the address that the router chooses
+            result["REMOTE_IP"] = parse_ip(ip) if ip else None
     elif mode == "ap":
         # Not joining a network, so the supervisor has nothing to connect to at boot
         result["CIRCUITPY_WIFI_SSID"] = None
         result["CIRCUITPY_WIFI_PASSWORD"] = None
+        result["REMOTE_IP"] = None
     elif mode is not None:
         raise ValueError("Invalid request")
 
@@ -337,6 +359,7 @@ class Api:
     def hello(self) -> dict:
         return {
             "id": device_id(self._uid),
+            "name": host_name(self._uid) + ".local",
             "setup": self.is_setup(),
             "nonce": self.auth.hello(),
             "locked": self.auth.locked_for(),
@@ -438,6 +461,8 @@ class Api:
                 "mode": "wifi" if self._get("CIRCUITPY_WIFI_SSID") else "ap",
                 "ap_ssid": self._get("REMOTE_AP_SSID") or default_ssid(self._uid),
                 "wifi_ssid": self._get("CIRCUITPY_WIFI_SSID") or "",
+                "wifi_ip": self._get("REMOTE_IP") or "",
+                "name": host_name(self._uid) + ".local",
             },
         }
 
@@ -579,7 +604,8 @@ def dns_answer(query: bytes, ip: bytes, names: tuple = NAMES + PORTAL_NAMES) -> 
 class Dns:
     """Answers the DNS questions of the clients of the pedal's own network."""
 
-    def __init__(self, pool: Any, address: str) -> None:
+    def __init__(self, pool: Any, address: str, names: tuple = NAMES + PORTAL_NAMES) -> None:
+        self._names = names
         self._ip = bytes(int(part) for part in address.split("."))
         self._socket = pool.socket(pool.AF_INET, pool.SOCK_DGRAM)
         self._socket.bind(("0.0.0.0", 53))
@@ -592,7 +618,7 @@ class Dns:
                 size, address = self._socket.recvfrom_into(self._buffer)
             except OSError:
                 return  # nothing is waiting
-            reply = dns_answer(bytes(self._buffer[:size]), self._ip)
+            reply = dns_answer(bytes(self._buffer[:size]), self._ip, self._names)
             if reply:
                 self._socket.sendto(reply, address)
 
@@ -668,7 +694,7 @@ class Remote:
             for path in PORTAL_PATHS:
                 server.route(path, "GET")(portal)
             try:
-                self._dns = Dns(socketpool.SocketPool(wifi.radio), host)
+                self._dns = Dns(socketpool.SocketPool(wifi.radio), host, NAMES + (host_name(self._uid) + ".local",) + PORTAL_NAMES)
             except Exception:  # without it the page is still at the address of the pedal
                 self._dns = None
 
@@ -677,20 +703,42 @@ class Remote:
         self._server = server
         return True
 
+    def _fix_address(self, wifi: Any) -> None:
+        """Takes the address that the player chose, with the mask and the gateway that the router gave.
+        Without it, or if that doesn't work, the pedal keeps the address that the router chose."""
+        ip = settings.get("REMOTE_IP")
+        if not ip or str(wifi.radio.ipv4_address) == ip:
+            return
+        try:
+            import ipaddress
+            wifi.radio.set_ipv4_address(
+                ipv4=ipaddress.ip_address(ip),
+                netmask=wifi.radio.ipv4_subnet,
+                gateway=wifi.radio.ipv4_gateway,
+                ipv4_dns=wifi.radio.ipv4_dns,
+            )
+        except Exception:
+            pass
+
     def _connect(self, wifi: Any) -> str|None:
         """Returns the address of the pedal on the network that it is on or made."""
         ssid = settings.get("CIRCUITPY_WIFI_SSID")
         if ssid:
+            try:
+                wifi.radio.hostname = host_name(self._uid)  # what the router shows, and may resolve
+            except (AttributeError, ValueError, RuntimeError, OSError):
+                pass
             if not wifi.radio.connected:
                 try:
                     wifi.radio.connect(ssid, settings.get("CIRCUITPY_WIFI_PASSWORD", ""), timeout=5)
                 except (ConnectionError, OSError, TimeoutError, RuntimeError):
                     pass
             if wifi.radio.connected:
+                self._fix_address(wifi)  # before the name is announced with it
                 try:
                     import mdns
                     self._mdns = mdns.Server(wifi.radio)
-                    self._mdns.hostname = "uchameleon-" + device_id(self._uid).lower()
+                    self._mdns.hostname = host_name(self._uid)
                     self._mdns.advertise_service(service_type="_http", protocol="_tcp", port=PORT)
                 except (ImportError, RuntimeError, OSError):
                     pass
