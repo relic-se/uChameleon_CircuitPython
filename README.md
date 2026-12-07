@@ -19,6 +19,8 @@ To use it, flash the board with the `raspberry_pi_pico2_w` build of CircuitPytho
 4. When both LEDs of the pedal blink, press the left footswitch within 30 seconds. This shows that you have the pedal in your hands, and it is why the pedal can't be taken over by someone in range who knows the default password.
 5. The pedal restarts. Join the network again with the new password, open the page and unlock it with the pedal password.
 
+If the pedal joins your own wifi network, `uchameleon.internal` doesn't exist there, because it is answered by the pedal's own network. Open `http://uchameleon-XXXX.local` instead (XXXX is the id of your board, in lowercase), which works on most phones and computers, or the address that your router gives the pedal.
+
 The page changes the program, the input and output gain, the sample rate, mono and USB audio, and the wifi settings. The program and the gains apply right away. The rest are written to `settings.toml` and apply when the pedal restarts, which the page does for you. Set `REMOTE = false` in `settings.toml` to turn wifi off.
 
 ### What protects it
