@@ -40,6 +40,8 @@ CONFIRM_DELAY = 2500  # ms between the footswitch and the restart, for the page 
 MIN_PASSWORD = 8  # characters, the same as the least that wpa2 allows for a network
 MAX_PASSWORD = 63  # characters, the most that wpa2 allows for a network
 MAX_SSID = 32
+MUTE_UPDATE = 10000  # ms of silence from each request of an update, so that it ends if the page goes away
+MUTE_SAVE = 400  # ms of silence for a write to settings.toml
 
 STATUS_TEXT = {
     200: "OK",
@@ -258,6 +260,7 @@ class Api:
         self._save = save
         self.updates = updates if updates is not None else updater.Updater()
         self.auth = Auth(self._password, now, random)
+        self._mute_until = 0
         self._setup = None  # the values that wait for the footswitch
         self._state = "idle"  # idle, pending, confirmed, expired, error
         self._actions = []
@@ -291,7 +294,20 @@ class Api:
         """Whether the player has to press the footswitch."""
         return self._state == "pending"
 
+    # Writing to the flash holds up the program for a moment, which the audio would show as a stutter
+    # or a buzz, so the output is silent while it is written
+
+    def _mute(self, ms: int) -> None:
+        self._mute_until = max(self._mute_until, self._now() + ms)
+        self.device.muted = True
+
+    def _unmute(self) -> None:
+        self._mute_until = 0
+        self.device.muted = False
+
     def tick(self) -> None:
+        if self._mute_until and self._now() >= self._mute_until:
+            self._unmute()
         if self._state == "pending" and self._now() >= self._setup[0]:
             self._state = "expired"
             self._setup = None
@@ -300,6 +316,7 @@ class Api:
         """The footswitch was pressed: saves the setup and restarts the pedal."""
         if self._state != "pending":
             return
+        self._mute(MUTE_SAVE)
         try:
             self._save(self._setup[1])
         except OSError:
@@ -428,8 +445,11 @@ class Api:
         try:
             if path == "/api/update":
                 if method == "DELETE":
-                    self.updates.abort()
+                    self._mute(MUTE_SAVE)
+                    self.updates.abort()  # writes to the flash, and then there is nothing left to wait for
+                    self._unmute()
                 return 200, self.updates.status()
+            self._mute(MUTE_UPDATE)
             data = self._json(body)
             if path == "/api/update/begin":
                 return 200, self.updates.begin(data.get("manifest"))
@@ -464,6 +484,7 @@ class Api:
             changed.pop("PROGRAM", None)
         try:
             if changed:
+                self._mute(MUTE_SAVE)
                 self._save(changed)
         except OSError:
             return 409, {"error": "storage", "message": "The pedal's storage is in use over USB"}
@@ -487,6 +508,7 @@ class Api:
         if not values:
             raise ValueError("Invalid request")
         try:
+            self._mute(MUTE_SAVE)
             self._save(values)
         except OSError:
             return 409, {"error": "storage", "message": "The pedal's storage is in use over USB"}

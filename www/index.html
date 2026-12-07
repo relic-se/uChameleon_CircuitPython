@@ -498,7 +498,7 @@ SPDX-License-Identifier: GPLv3
             before you join the pedal's network.</p>
         </div>
       </details>
-      <p class="hint">Settings are kept. The sound can break up while the files are sent, and the pedal restarts when
+      <p class="hint">Settings are kept. The output is silent while the files are sent, and the pedal restarts when
         they are in. If the new version doesn't run, the pedal goes back to the old files by itself.</p>
     </section>
 
@@ -1488,7 +1488,7 @@ SPDX-License-Identifier: GPLv3
 
     $("fwupdate").onclick = function () {
       var tag = $("fwrel").value;
-      ask("Update the pedal to " + tag + (tag === S.version ? " again" : "") + "? The sound can break up while the files " +
+      ask("Update the pedal to " + tag + (tag === S.version ? " again" : "") + "? The output is silent while the files " +
         "are sent, and the pedal restarts when they are in.", async function () {
           var pack = await githubPackage(tag);
           await sendPackage(pack, 0.5);
@@ -1504,7 +1504,7 @@ SPDX-License-Identifier: GPLv3
       try {
         var pack = await zipPackage(await file.arrayBuffer());
         var version = pack.manifest.version;
-        ask("Update the pedal to " + version + " from " + file.name + "? The sound can break up while the files are sent, " +
+        ask("Update the pedal to " + version + " from " + file.name + "? The output is silent while the files are sent, " +
           "and the pedal restarts when they are in.", function () {
             return sendPackage(pack, 0);
           });

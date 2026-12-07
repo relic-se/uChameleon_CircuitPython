@@ -40,6 +40,7 @@ class Device:
     def __init__(self):
         self.base_input_gain = 8.0
         self.output_gain = 3
+        self.muted = False
         self.left_button = Button()
         self.held = None
         self.hold_calls = []
@@ -813,3 +814,48 @@ def test_the_dns_answers_what_waits_and_stops_when_nothing_does():
     assert [address for _, address in udp.sent] == [("192.168.4.2", 5000), ("192.168.4.3", 5002)]
     dns.poll()  # nothing waits: no error
     assert len(udp.sent) == 2
+
+
+# Silence while the flash is written
+
+def test_the_output_is_silent_while_an_update_is_sent_and_for_a_while_after(pedal, client, tmp_path, monkeypatch):
+    update_api(pedal, tmp_path, monkeypatch)
+    manifest = {"version": "2.0", "files": {"programs/x.py": {"size": 5, "sha256": hashlib.sha256(b"hello").hexdigest()}}}
+    assert pedal.device.muted is False
+    client.request("POST", "/api/update/begin", {"manifest": manifest})
+    assert pedal.device.muted is True
+
+    pedal.clock.advance(remote.MUTE_UPDATE / 1000 - 1)
+    pedal.api.tick()
+    assert pedal.device.muted is True  # a request that came in a while ago keeps it silent
+
+    client.request("PUT", "/api/update/file", {"path": "programs/x.py", "offset": 0, "data": "aGVsbG8="})
+    pedal.clock.advance(remote.MUTE_UPDATE / 1000 - 1)
+    pedal.api.tick()
+    assert pedal.device.muted is True  # and each request starts the time again
+
+    pedal.clock.advance(2)
+    pedal.api.tick()
+    assert pedal.device.muted is False  # the page went away: the sound comes back
+
+
+def test_cancelling_an_update_brings_the_sound_back_at_once(pedal, client, tmp_path, monkeypatch):
+    update_api(pedal, tmp_path, monkeypatch)
+    client.request("POST", "/api/update/begin", {"manifest": {"version": "1"}})
+    assert pedal.device.muted is True
+    client.request("DELETE", "/api/update")
+    assert pedal.device.muted is False
+
+
+def test_the_output_is_silent_for_a_moment_while_settings_are_saved(pedal, client):
+    status, _ = client.request("PUT", "/api/settings", {"values": {"MONO": False}})
+    assert status == 200 and pedal.device.muted is True
+    pedal.clock.advance(remote.MUTE_SAVE / 1000 + 0.1)
+    pedal.api.tick()
+    assert pedal.device.muted is False
+
+
+def test_the_output_stays_on_when_nothing_is_written(pedal, client):
+    client.request("PUT", "/api/settings", {"values": {"INPUT_GAIN": 12.0}, "persist": False})
+    client.request("PUT", "/api/settings", {"values": {"PROGRAM": "distortion.py"}})  # already loaded
+    assert pedal.device.muted is False
