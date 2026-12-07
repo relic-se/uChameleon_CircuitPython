@@ -384,7 +384,13 @@ SPDX-License-Identifier: GPLv3
         <label for="swip">Fixed address (optional)</label>
         <input type="text" id="swip" inputmode="decimal" placeholder="192.168.1.50" autocomplete="off">
         <p class="hint">Leave empty and the router chooses. A fixed address is one you know before the pedal restarts, so
-          choose one that no other device has. Either way the pedal is at <b class="pname">its name</b> on that network.</p>
+          choose one that no other device has.</p>
+      </div>
+      <div>
+        <label for="sname">Pedal name</label>
+        <input type="text" class="nameinput" id="sname" autocapitalize="none" autocomplete="off" spellcheck="false">
+        <p class="hint">What the pedal answers to as <b>name.local</b> on a wifi network, and on its own network. Leave empty for the default.
+          Letters, numbers and hyphens.</p>
       </div>
       <div>
         <label for="sssid" id="sssidl">Network name</label>
@@ -536,7 +542,13 @@ SPDX-License-Identifier: GPLv3
         <label for="rwip">Fixed address (optional)</label>
         <input type="text" id="rwip" inputmode="decimal" placeholder="192.168.1.50" autocomplete="off">
         <p class="hint">Leave empty and the router chooses. A fixed address is one you know before the pedal restarts, so
-          choose one that no other device has. Either way the pedal is at <b class="pname">its name</b> on that network.</p>
+          choose one that no other device has.</p>
+      </div>
+      <div>
+        <label for="rname">Pedal name</label>
+        <input type="text" class="nameinput" id="rname" autocapitalize="none" autocomplete="off" spellcheck="false">
+        <p class="hint">What the pedal answers to as <b>name.local</b> on a wifi network, and on its own network. Leave empty for the default.
+          Letters, numbers and hyphens.</p>
       </div>
       <div>
         <label for="rssid">Network name</label>
@@ -791,8 +803,8 @@ SPDX-License-Identifier: GPLv3
       Array.prototype.forEach.call(document.querySelectorAll(".pid"), function (element) {
         element.textContent = r.data.id;
       });
-      Array.prototype.forEach.call(document.querySelectorAll(".pname"), function (element) {
-        element.textContent = r.data.name || "uchameleon-" + r.data.id.toLowerCase() + ".local";
+      Array.prototype.forEach.call(document.querySelectorAll(".nameinput"), function (element) {
+        element.placeholder = "uchameleon-" + r.data.id.toLowerCase();
       });
       return r.data;
     }
@@ -850,8 +862,13 @@ SPDX-License-Identifier: GPLv3
     // Setup, for a pedal that doesn't have a password yet
     // What to do once the pedal has restarted on the wifi of the player, as they lose the page of the pedal
     // and the router chooses the address, so the pedal is found by its name
-    function afterWifi(ssid, ip) {
-      var name = S.info && S.info.name ? S.info.name : "uchameleon-" + (S.info ? S.info.id : "").toLowerCase() + ".local";
+    function pedalName(typed) {
+      typed = typed.trim().toLowerCase().replace(/\.local$/, "");
+      return typed || "uchameleon-" + (S.info ? S.info.id : "").toLowerCase();
+    }
+
+    function afterWifi(ssid, ip, typed) {
+      var name = pedalName(typed) + ".local";
       return "Join " + ssid + " again, then open http://" + name + (ip ? " or http://" + ip : "") + ".";
     }
 
@@ -887,6 +904,7 @@ SPDX-License-Identifier: GPLv3
         body.wifi_password = $("swpw").value;
         body.wifi_ip = $("swip").value.trim();
       }
+      body.name = $("sname").value.trim();
 
       var r = await send("POST", "/api/setup", body);
       if (r.status !== 200) {
@@ -894,7 +912,7 @@ SPDX-License-Identifier: GPLv3
         return;
       }
       S.setupSsid = body.mode === "wifi" ? body.wifi_ssid : body.ap_ssid;
-      S.setupNext = body.mode === "wifi" ? afterWifi(body.wifi_ssid, body.wifi_ip) : "";
+      S.setupNext = body.mode === "wifi" ? afterWifi(body.wifi_ssid, body.wifi_ip, body.name) : "";
       watchSetup();
     };
 
@@ -1616,6 +1634,7 @@ SPDX-License-Identifier: GPLv3
       wifiMode("rwifi", remote.mode === "wifi");
       $("rwssid").value = remote.wifi_ssid;
       $("rwip").value = remote.wifi_ip || "";
+      $("rname").value = remote.name_custom || "";
       $("rssid").value = remote.ap_ssid;
       ["rwpw", "rapw", "rpw", "rpw2"].forEach(function (id) {
         $(id).value = "";
@@ -1648,7 +1667,7 @@ SPDX-License-Identifier: GPLv3
 
       // Built for each attempt, as the passwords are hidden with the counter of the request
       var r = await authed("PUT", "/api/remote", function (counter) {
-        var body = {mode: $("rmode").value, ap_ssid: $("rssid").value};
+        var body = {mode: $("rmode").value, ap_ssid: $("rssid").value, name: $("rname").value.trim()};
         if (wifi) {
           body.wifi_ssid = $("rwssid").value;
           body.wifi_ip = $("rwip").value.trim();
@@ -1666,7 +1685,7 @@ SPDX-License-Identifier: GPLv3
         err.textContent = failure(r);
         return;
       }
-      $("loadtext").textContent = "Saved. The pedal is restarting. " + (wifi ? afterWifi($("rwssid").value, $("rwip").value.trim()) :
+      $("loadtext").textContent = "Saved. The pedal is restarting. " + (wifi ? afterWifi($("rwssid").value, $("rwip").value.trim(), $("rname").value) :
         "Join " + $("rssid").value + " again and reload this page.");
       show("loading");
     };

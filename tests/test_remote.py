@@ -452,7 +452,7 @@ def test_the_settings_do_not_contain_a_password(pedal, client):
     text = json.dumps(data)
     for secret in (PASSWORD, NETWORK, "wifi secret"):
         assert secret not in text
-    assert data["remote"] == {"mode": "wifi", "ap_ssid": "Mine", "wifi_ssid": "Home", "wifi_ip": "", "name": "uchameleon-" + remote.device_id(UID).lower() + ".local"}
+    assert data["remote"] == {"mode": "wifi", "ap_ssid": "Mine", "wifi_ssid": "Home", "wifi_ip": "", "name": "uchameleon-" + remote.device_id(UID).lower() + ".local", "name_custom": ""}
 
 
 def test_the_settings_describe_each_program(client):
@@ -966,3 +966,40 @@ def test_a_radio_that_refuses_the_address_leaves_the_one_of_the_router(monkeypat
     radio = Radio()
     radio.set_ipv4_address = lambda **kwargs: (_ for _ in ()).throw(RuntimeError("no"))
     fix_address(monkeypatch, "192.168.1.50", radio)  # doesn't raise
+
+
+# The name that the player chooses
+
+@pytest.mark.parametrize("value,expected", [("my-pedal", "my-pedal"), (" My-Pedal.LOCAL ", "my-pedal"), ("a", "a"), ("pedal2", "pedal2")])
+def test_a_chosen_name_is_accepted(value, expected):
+    assert remote.parse_host(value) == expected
+
+
+@pytest.mark.parametrize("value", ["", ".local", "-pedal", "pedal-", "my pedal", "my_pedal", "pedal.example", "pédal", "a" * 64, 5, None])
+def test_a_name_that_can_not_be_a_host_name_is_refused(value):
+    with pytest.raises(ValueError):
+        remote.parse_host(value)
+
+
+def test_the_default_name_is_used_unless_one_was_chosen():
+    assert remote.host_name(UID) == remote.host_name(UID, None) == remote.host_name(UID, "")
+    assert remote.host_name(UID, "my-pedal") == "my-pedal"
+
+
+def test_a_chosen_name_is_saved_and_shown(pedal, client):
+    status, _ = client.request("PUT", "/api/remote", {"name": "Stage-Left.local"})
+    assert status == 200 and pedal.saves == [{"REMOTE_NAME": "stage-left"}]
+    pedal.file["REMOTE_NAME"] = "stage-left"
+    data = client.request("GET", "/api/settings")[1]
+    assert data["remote"]["name"] == "stage-left.local" and data["remote"]["name_custom"] == "stage-left"
+    assert pedal.api.hello()["name"] == "stage-left.local"
+
+
+def test_an_empty_name_goes_back_to_the_default(pedal, client):
+    assert client.request("PUT", "/api/remote", {"name": ""})[0] == 200
+    assert pedal.saves == [{"REMOTE_NAME": None}]
+
+
+def test_a_bad_name_is_not_saved(pedal, client):
+    assert client.request("PUT", "/api/remote", {"name": "not a name"})[0] == 400
+    assert pedal.saves == []

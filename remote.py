@@ -76,10 +76,23 @@ def device_id(uid: bytes|None = None) -> str:
     return binascii.hexlify(bytes(uid)[-2:]).decode().upper()
 
 
-def host_name(uid: bytes|None = None) -> str:
-    """The name of the pedal on a network, like uchameleon-3f2a. It is the name that the router is
-    told, and with .local added it is the name that is announced over mDNS."""
-    return "uchameleon-" + device_id(uid).lower()
+def host_name(uid: bytes|None = None, custom: Any = None) -> str:
+    """The name of the pedal on a network, like uchameleon-3f2a unless the player chose one. It is the
+    name that the router is told, and with .local added it is the name that is announced over mDNS."""
+    return custom or "uchameleon-" + device_id(uid).lower()
+
+
+def parse_host(value: Any) -> str:
+    """Checks the name that the player chose for the pedal, with or without .local. Returns the name
+    in lowercase, or raises ValueError."""
+    name = value.strip().lower() if type(value) is str else ""
+    if name.endswith(".local"):
+        name = name[:-6]
+    if not 1 <= len(name) <= 63 or name[0] == "-" or name[-1] == "-" or not all(
+        "a" <= c <= "z" or "0" <= c <= "9" or c == "-" for c in name
+    ):
+        raise ValueError("The pedal name can only have letters, numbers and hyphens")
+    return name
 
 
 def parse_ip(value: Any) -> str:
@@ -228,6 +241,9 @@ def parse_remote(data: dict, complete: bool, uid: bytes|None = None) -> dict:
             raise ValueError("Choose a network password other than the default")
         result["REMOTE_AP_PASSWORD"] = password
 
+    if "name" in data:  # empty goes back to the default name
+        result["REMOTE_NAME"] = parse_host(data["name"]) if data["name"] else None
+
     if "ap_ssid" in data:
         result["REMOTE_AP_SSID"] = _text(data, "ap_ssid", "network name", 1, MAX_SSID)
 
@@ -359,7 +375,7 @@ class Api:
     def hello(self) -> dict:
         return {
             "id": device_id(self._uid),
-            "name": host_name(self._uid) + ".local",
+            "name": host_name(self._uid, self._get("REMOTE_NAME")) + ".local",
             "setup": self.is_setup(),
             "nonce": self.auth.hello(),
             "locked": self.auth.locked_for(),
@@ -462,7 +478,8 @@ class Api:
                 "ap_ssid": self._get("REMOTE_AP_SSID") or default_ssid(self._uid),
                 "wifi_ssid": self._get("CIRCUITPY_WIFI_SSID") or "",
                 "wifi_ip": self._get("REMOTE_IP") or "",
-                "name": host_name(self._uid) + ".local",
+                "name": host_name(self._uid, self._get("REMOTE_NAME")) + ".local",
+                "name_custom": self._get("REMOTE_NAME") or "",
             },
         }
 
@@ -694,7 +711,7 @@ class Remote:
             for path in PORTAL_PATHS:
                 server.route(path, "GET")(portal)
             try:
-                self._dns = Dns(socketpool.SocketPool(wifi.radio), host, NAMES + (host_name(self._uid) + ".local",) + PORTAL_NAMES)
+                self._dns = Dns(socketpool.SocketPool(wifi.radio), host, NAMES + (self._host() + ".local",) + PORTAL_NAMES)
             except Exception:  # without it the page is still at the address of the pedal
                 self._dns = None
 
@@ -702,6 +719,9 @@ class Remote:
         server.start(host, PORT)
         self._server = server
         return True
+
+    def _host(self) -> str:
+        return host_name(self._uid, settings.get("REMOTE_NAME"))
 
     def _fix_address(self, wifi: Any) -> None:
         """Takes the address that the player chose, with the mask and the gateway that the router gave.
@@ -725,7 +745,7 @@ class Remote:
         ssid = settings.get("CIRCUITPY_WIFI_SSID")
         if ssid:
             try:
-                wifi.radio.hostname = host_name(self._uid)  # what the router shows, and may resolve
+                wifi.radio.hostname = self._host()  # what the router shows, and may resolve
             except (AttributeError, ValueError, RuntimeError, OSError):
                 pass
             if not wifi.radio.connected:
@@ -738,7 +758,7 @@ class Remote:
                 try:
                     import mdns
                     self._mdns = mdns.Server(wifi.radio)
-                    self._mdns.hostname = host_name(self._uid)
+                    self._mdns.hostname = self._host()
                     self._mdns.advertise_service(service_type="_http", protocol="_tcp", port=PORT)
                 except (ImportError, RuntimeError, OSError):
                     pass
