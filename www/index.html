@@ -156,6 +156,21 @@ SPDX-License-Identifier: GPLv3
       font-size: 13px;
     }
 
+    a {
+      color: var(--accent);
+    }
+
+    progress {
+      width: 100%;
+    }
+
+    input[type=file] {
+      width: 100%;
+      font: inherit;
+      font-size: 14px;
+      color: var(--text);
+    }
+
     .center {
       text-align: center;
     }
@@ -357,11 +372,12 @@ SPDX-License-Identifier: GPLv3
     </section>
 
     <section id="settings" hidden>
-      <div class="row">
-        <div class="brand">
-          <svg class="logo small" aria-hidden="true"><use href="#logo"></use></svg>
-          <h1>μChameleon</h1>
-        </div>
+      <div class="brand">
+        <svg class="logo small" aria-hidden="true"><use href="#logo"></use></svg>
+        <h1>μChameleon</h1>
+      </div>
+      <div class="row" style="justify-content: flex-start">
+        <button id="fwbtn">Firmware</button>
         <button id="remotebtn">Remote access</button>
       </div>
       <svg id="pedal" class="pd" viewBox="224 340 346 442" role="img"></svg>
@@ -401,6 +417,50 @@ SPDX-License-Identifier: GPLv3
       <div class="note" id="restartnote" hidden>Restart the pedal to apply.</div>
       <p class="err" id="gerr"></p>
       <button id="restartbtn">Save and restart</button>
+    </section>
+
+    <section id="firmware" hidden>
+      <div class="row">
+        <div class="brand">
+          <svg class="logo small" aria-hidden="true"><use href="#logo"></use></svg>
+          <h1>Firmware</h1>
+        </div>
+        <button id="fwback">Back</button>
+      </div>
+      <p>Installed version: <strong id="fwver"></strong></p>
+
+      <div id="fwgh" hidden>
+        <label for="fwrel">Version</label>
+        <select id="fwrel"></select>
+      </div>
+      <p class="hint" id="fwghmsg"></p>
+      <button class="primary" id="fwupdate" hidden>Update</button>
+
+      <div class="note" id="fwconfirm" hidden>
+        <p id="fwask" style="margin: 0 0 8px"></p>
+        <div class="row">
+          <button id="fwno">Cancel</button>
+          <button class="primary" id="fwyes">Yes, update</button>
+        </div>
+      </div>
+
+      <div id="fwwork" hidden>
+        <p id="fwstage" style="margin: 0 0 6px"></p>
+        <progress id="fwprog" max="1" value="0"></progress>
+      </div>
+      <p class="err" id="fwerr"></p>
+
+      <details>
+        <summary class="hint">Use a downloaded file instead</summary>
+        <div style="margin-top: 8px">
+          <label for="fwfile">Update file</label>
+          <input type="file" id="fwfile" accept=".zip,application/zip">
+          <p class="hint">The uChameleon_CircuitPython.zip of a release. It is the only way to update the libraries. Download it
+            before you join the pedal's network.</p>
+        </div>
+      </details>
+      <p class="hint">Settings are kept. The sound can break up while the files are sent, and the pedal restarts when
+        they are in. If the new version doesn't run, the pedal goes back to the old files by itself.</p>
     </section>
 
     <section id="remote" hidden>
@@ -646,12 +706,23 @@ SPDX-License-Identifier: GPLv3
         text = JSON.stringify(body);
       }
 
-      var response = await fetch(path, {
-        method: method,
-        headers: headers,
-        body: method === "GET" ? undefined : text,
-        cache: "no-store",
-      });
+      // A request that gets no answer is given up, as the pedal is slow now and then while it writes its storage
+      var controller = new AbortController();
+      var timer = setTimeout(function () {
+        controller.abort();
+      }, 15000);
+      var response;
+      try {
+        response = await fetch(path, {
+          method: method,
+          headers: headers,
+          body: method === "GET" ? undefined : text,
+          cache: "no-store",
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
       var data = {};
       try {
         data = await response.json();
@@ -1008,6 +1079,7 @@ SPDX-License-Identifier: GPLv3
       S.schema = data.schema;
       S.values = data.values;
       S.remote = data.remote;
+      S.version = data.version;
       S.programs = data.programs || {};
       var values = data.values;
       var schema = data.schema;
@@ -1122,6 +1194,331 @@ SPDX-License-Identifier: GPLv3
       await authed("POST", "/api/restart");
       waitForPedal("Restarting the pedal…");
     };
+
+    // Firmware update. The page finds the versions on GitHub, downloads the files of one, and sends the pedal
+    // the ones that it doesn't have. A release zip that was downloaded before works too, and has the libraries.
+    var REPO = "relic-se/uChameleon_CircuitPython";
+    var API = "https://api.github.com/repos/" + REPO;
+    var RAW = "https://raw.githubusercontent.com/" + REPO + "/";
+    // What build/build.py puts in a release, except what the pedal never replaces and the libraries
+    var SYNC_FILES = ["gate.py", "remote.py", "settings.py", "updater.py", "uchameleon.py"];
+    var SYNC_DIRS = ["programs/", "samples/", "www/"];
+    var action = null;
+
+    function fwProgress(fraction, text) {
+      $("fwwork").hidden = false;
+      $("fwprog").value = fraction;
+      if (text) {
+        $("fwstage").textContent = text;
+      }
+    }
+
+    async function inflate(bytes) {
+      var stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+      return new Uint8Array(await new Response(stream).arrayBuffer());
+    }
+
+    // The entries of a zip file, found through its central directory
+    function readZip(buffer) {
+      var view = new DataView(buffer);
+      var bytes = new Uint8Array(buffer);
+      var end = -1;
+      for (var i = buffer.byteLength - 22; i >= Math.max(0, buffer.byteLength - 65557); i--) {
+        if (view.getUint32(i, true) === 0x06054b50) {
+          end = i;
+          break;
+        }
+      }
+      if (end < 0) {
+        throw new Error("That isn't a zip file.");
+      }
+      var count = view.getUint16(end + 10, true);
+      var at = view.getUint32(end + 16, true);
+      var files = {};
+      for (var n = 0; n < count; n++) {
+        if (view.getUint32(at, true) !== 0x02014b50) {
+          throw new Error("That zip file is damaged.");
+        }
+        var nameLength = view.getUint16(at + 28, true);
+        var skip = view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+        var name = new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + nameLength));
+        if (name.slice(-1) !== "/") {
+          files[name] = {
+            method: view.getUint16(at + 10, true),
+            size: view.getUint32(at + 20, true),
+            local: view.getUint32(at + 42, true),
+          };
+        }
+        at += 46 + nameLength + skip;
+      }
+      return {files: files, view: view, bytes: bytes};
+    }
+
+    async function zipFile(zip, name) {
+      var entry = zip.files[name];
+      if (!entry) {
+        throw new Error("The update file doesn't have " + name + ".");
+      }
+      var at = entry.local + 30 + zip.view.getUint16(entry.local + 26, true) + zip.view.getUint16(entry.local + 28, true);
+      var data = zip.bytes.subarray(at, at + entry.size);
+      if (entry.method === 0) {
+        return data;
+      }
+      if (entry.method === 8 && window.DecompressionStream) {
+        return inflate(data);
+      }
+      throw new Error("This browser can't open that zip file.");
+    }
+
+    // A package is {manifest, file(path)}: what the pedal is told about, and the bytes of each file
+    async function zipPackage(buffer) {
+      var zip = readZip(buffer);
+      var names = Object.keys(zip.files).filter(function (name) {
+        return name === "update.json" || name.slice(-12) === "/update.json";
+      });
+      if (!names.length) {
+        throw new Error("That isn't an update for the pedal.");
+      }
+      var prefix = names[0].slice(0, names[0].length - "update.json".length);
+      var manifest = JSON.parse(new TextDecoder().decode(await zipFile(zip, names[0])));
+      return {
+        manifest: manifest,
+        file: function (path) {
+          return zipFile(zip, prefix + path);
+        },
+      };
+    }
+
+    // The files of a version, which are downloaded from GitHub one by one
+    async function githubPackage(tag) {
+      fwProgress(0, "Looking up version " + tag + "…");
+      var response = await fetch(API + "/git/trees/" + encodeURIComponent(tag) + "?recursive=1");
+      var tree = response.ok ? await response.json() : null;
+      if (!tree || !tree.tree || tree.truncated) {
+        throw new Error("Couldn't read version " + tag + " on GitHub.");
+      }
+      var wanted = tree.tree.filter(function (entry) {
+        return entry.type === "blob" && (SYNC_FILES.indexOf(entry.path) >= 0 || SYNC_DIRS.some(function (dir) {
+          return entry.path.indexOf(dir) === 0;
+        }));
+      });
+      if (!wanted.length) {
+        throw new Error("Version " + tag + " has no files for the pedal.");
+      }
+
+      var total = wanted.reduce(function (sum, entry) {
+        return sum + entry.size;
+      }, 0);
+      var done = 0;
+      var count = 0;
+      var files = {};
+      var manifest = {version: tag, files: {}};
+      var next = 0;
+
+      var worker = async function () {
+        while (next < wanted.length) {
+          var entry = wanted[next++];
+          var r = await fetch(RAW + encodeURIComponent(tag) + "/" + entry.path);
+          if (!r.ok) {
+            throw new Error("Couldn't download " + entry.path + ".");
+          }
+          var data = new Uint8Array(await r.arrayBuffer());
+          files[entry.path] = data;
+          manifest.files[entry.path] = {size: data.length, sha256: hex(sha256(data))};
+          done += entry.size;
+          count++;
+          fwProgress(0.5 * done / (total || 1), "Downloading " + tag + ": " + count + " of " + wanted.length + " files");
+        }
+      };
+      await Promise.all([worker(), worker(), worker(), worker()]);
+
+      // What the pedal reports as its version
+      var version = enc.encode(tag);
+      files["version.txt"] = version;
+      manifest.files["version.txt"] = {size: version.length, sha256: hex(sha256(version))};
+
+      return {
+        manifest: manifest,
+        file: async function (path) {
+          return files[path];
+        },
+      };
+    }
+
+    function btoaBytes(bytes) {
+      var text = "";
+      for (var i = 0; i < bytes.length; i += 2048) {
+        text += String.fromCharCode.apply(null, bytes.subarray(i, i + 2048));
+      }
+      return btoa(text);
+    }
+
+    // Sends what the pedal doesn't have, from the part of the progress bar that starts at "from"
+    async function sendPackage(pack, from) {
+      var r = await authed("POST", "/api/update/begin", {manifest: pack.manifest});
+      if (r.status !== 200) {
+        throw new Error(failure(r));
+      }
+      var need = r.data.need;
+      if (!need.length) {
+        throw new Error("The pedal already has all of these files.");
+      }
+      var total = need.reduce(function (sum, path) {
+        return sum + pack.manifest.files[path].size;
+      }, 0);
+      var sent = 0;
+
+      for (var f = 0; f < need.length; f++) {
+        var path = need[f];
+        var data = await pack.file(path);
+        var offset = 0;
+        var tries = 0;
+        for (;;) {
+          var chunk = data.subarray(offset, offset + 4096);
+          var put;
+          try {
+            put = await authed("PUT", "/api/update/file", {path: path, offset: offset, data: btoaBytes(chunk)});
+          } catch (e) {
+            // No answer, which can be a chunk that got there anyway: ask again, and the pedal says where it is
+            if (++tries >= 4) {
+              throw new Error("The pedal stopped answering.");
+            }
+            await sleep(500);
+            continue;
+          }
+          if (put.status === 200) {
+            offset += chunk.length;
+            sent += chunk.length;
+            tries = 0;
+            fwProgress(from + (1 - from) * sent / (total || 1), "Sending to the pedal: file " + (f + 1) + " of " + need.length);
+            if (offset >= data.length) {
+              break;
+            }
+          } else if (put.status === 409 && put.data.size !== undefined && ++tries < 4) {
+            // The pedal has another part of the file, or threw it away as damaged: carry on where it is
+            sent -= offset - put.data.size;
+            offset = put.data.size;
+          } else {
+            throw new Error(failure(put));
+          }
+        }
+      }
+
+      var done = await authed("POST", "/api/update/commit", {});
+      if (done.status !== 200) {
+        throw new Error(failure(done));
+      }
+    }
+
+    // Asks first, then runs the update with the progress bar
+    function ask(text, run) {
+      $("fwask").textContent = text;
+      $("fwconfirm").hidden = false;
+      $("fwupdate").hidden = true;
+      action = run;
+    }
+
+    function fwIdle() {
+      $("fwconfirm").hidden = true;
+      $("fwwork").hidden = true;
+      $("fwupdate").hidden = $("fwgh").hidden;
+      $("fwupdate").disabled = false;
+    }
+
+    $("fwno").onclick = function () {
+      action = null;
+      fwIdle();
+    };
+
+    $("fwyes").onclick = async function () {
+      var run = action;
+      action = null;
+      $("fwconfirm").hidden = true;
+      $("fwerr").textContent = "";
+      fwProgress(0, "Starting…");
+      try {
+        await run();
+        fwProgress(1, "Done. The pedal is restarting…");
+        waitForPedal("Installing the update. The pedal restarts…");
+      } catch (e) {
+        $("fwerr").textContent = e.message;
+        fwIdle();
+        authed("DELETE", "/api/update").catch(function () {});
+      }
+    };
+
+    $("fwupdate").onclick = function () {
+      var tag = $("fwrel").value;
+      ask("Update the pedal to " + tag + (tag === S.version ? " again" : "") + "? The sound can break up while the files " +
+        "are sent, and the pedal restarts when they are in.", async function () {
+          var pack = await githubPackage(tag);
+          await sendPackage(pack, 0.5);
+        });
+    };
+
+    $("fwfile").onchange = async function () {
+      var file = $("fwfile").files[0];
+      $("fwerr").textContent = "";
+      if (!file) {
+        return;
+      }
+      try {
+        var pack = await zipPackage(await file.arrayBuffer());
+        var version = pack.manifest.version;
+        ask("Update the pedal to " + version + " from " + file.name + "? The sound can break up while the files are sent, " +
+          "and the pedal restarts when they are in.", function () {
+            return sendPackage(pack, 0);
+          });
+      } catch (e) {
+        $("fwerr").textContent = e.message;
+      }
+    };
+
+    // The versions on GitHub, which the browser can list when it has internet
+    async function loadReleases() {
+      var select = $("fwrel");
+      select.textContent = "";
+      $("fwgh").hidden = true;
+      $("fwupdate").hidden = true;
+      $("fwghmsg").textContent = "Looking for updates…";
+      try {
+        var response = await fetch(API + "/releases?per_page=30");
+        if (!response.ok) {
+          throw new Error("GitHub said " + response.status);
+        }
+        var releases = (await response.json()).filter(function (release) {
+          return !release.draft;
+        });
+        if (!releases.length) {
+          throw new Error("No versions");
+        }
+        releases.forEach(function (release, i) {
+          option(select, release.tag_name, release.tag_name + (i === 0 ? " (latest)" : "") +
+            (release.prerelease ? " (pre-release)" : "") + (release.tag_name === S.version ? " (installed)" : ""));
+        });
+        $("fwgh").hidden = false;
+        $("fwupdate").hidden = false;
+        $("fwghmsg").textContent = releases[0].tag_name === S.version ? "The pedal has the latest version." : "";
+      } catch (e) {
+        $("fwghmsg").textContent = "Couldn't reach GitHub from this device, which needs internet. " +
+          "Download a release first and choose the file below.";
+      }
+    }
+
+    $("fwbtn").onclick = function () {
+      $("fwver").textContent = S.version || "not known";
+      $("fwerr").textContent = "";
+      $("fwfile").value = "";
+      action = null;
+      fwIdle();
+      show("firmware");
+      loadReleases();
+    };
+
+    $("fwback").onclick = function () {
+      show("settings");
+    };
+
 
     // Remote access
     $("rmode").onchange = function () {

@@ -667,3 +667,138 @@ def test_a_pedal_that_is_remote_controlled_updates_it_every_time(fresh_programs,
     for _ in range(3):
         programs._update_remote(Device())
     assert len(updates) == 3
+
+
+# The update of the files
+
+def update_api(pedal, tmp_path, monkeypatch):
+    import updater
+    monkeypatch.setattr(updater, "free_space", lambda root="/": 1_000_000)
+    pedal.api.updates = updater.Updater(str(tmp_path).replace("\\", "/"))
+    return updater
+
+
+def test_an_update_is_sent_with_signed_requests(pedal, client, tmp_path, monkeypatch):
+    import base64
+    update_api(pedal, tmp_path, monkeypatch)
+    data = b"hello"
+    manifest = {"version": "2.0", "files": {"programs/x.py": {"size": 5, "sha256": hashlib.sha256(data).hexdigest()}}}
+
+    status, body = client.request("POST", "/api/update/begin", {"manifest": manifest})
+    assert status == 200 and body["need"] == ["programs/x.py"]
+    status, body = client.request("PUT", "/api/update/file", {"path": "programs/x.py", "offset": 0, "data": base64.b64encode(data).decode()})
+    assert (status, body) == (200, {"size": 5})
+    status, body = client.request("GET", "/api/update")
+    assert status == 200 and body["state"] == "receiving"
+    status, body = client.request("POST", "/api/update/commit", {})
+    assert status == 200 and body["restart"] is True
+
+    pedal.finish()
+    assert pedal.resets == 1
+
+
+def test_the_update_needs_the_password(pedal, tmp_path, monkeypatch):
+    update_api(pedal, tmp_path, monkeypatch)
+    status, _ = pedal.api.handle("POST", "/api/update/begin", None, None, b"{}")
+    assert status == 401
+
+
+def test_a_problem_with_the_update_is_told_to_the_page(pedal, client, tmp_path, monkeypatch):
+    update_api(pedal, tmp_path, monkeypatch)
+    status, body = client.request("POST", "/api/update/begin", {"manifest": {"version": "1"}})
+    assert status == 400 and body["error"] == "update" and body["message"]
+    status, body = client.request("POST", "/api/update/commit", {})
+    assert status == 409
+
+
+def test_the_settings_tell_the_version(pedal, client, tmp_path, monkeypatch):
+    update_api(pedal, tmp_path, monkeypatch)
+    (tmp_path / "version.txt").write_text("1.2.3")
+    status, body = client.request("GET", "/api/settings")
+    assert body["version"] == "1.2.3"
+
+
+# The captive portal
+
+IP = bytes([192, 168, 4, 1])
+
+
+def dns_query(name="example.com", kind=1, ident=0x1234, flags=0x0100):
+    labels = b"".join(bytes([len(part)]) + part.encode() for part in name.split("."))
+    return ident.to_bytes(2, "big") + flags.to_bytes(2, "big") + b"\x00\x01\x00\x00\x00\x00\x00\x00" + labels + b"\x00" + kind.to_bytes(2, "big") + b"\x00\x01"
+
+
+def test_every_name_is_answered_with_the_address_of_the_pedal():
+    query = dns_query("connectivitycheck.gstatic.com")
+    reply = remote.dns_answer(query, IP)
+    assert reply[:2] == query[:2]  # the same question id
+    assert reply[2:4] == b"\x81\x80"  # an answer
+    assert reply[4:12] == b"\x00\x01\x00\x01\x00\x00\x00\x00"  # one question, one answer
+    assert reply[12:len(query)] == query[12:]  # the question is repeated
+    assert reply.endswith(IP) and reply[len(query):len(query) + 2] == b"\xc0\x0c"
+
+
+def test_a_name_that_is_not_asked_for_as_an_address_gets_an_empty_answer():
+    reply = remote.dns_answer(dns_query(kind=28), IP)  # AAAA
+    assert reply[6:8] == b"\x00\x00" and not reply.endswith(IP)
+
+
+@pytest.mark.parametrize("data", [
+    b"",
+    b"\x00" * 11,
+    dns_query(flags=0x8180),  # an answer, not a question
+    dns_query(flags=0x1000),  # not a standard query
+    dns_query()[:-3],  # cut short
+    dns_query()[:12] + b"\xc0\x0c" + b"\x00\x01\x00\x01",  # a compressed name
+])
+def test_something_that_is_not_a_question_gets_no_answer(data):
+    assert remote.dns_answer(data, IP) is None
+
+
+class Udp:
+    def __init__(self, packets):
+        self.packets = list(packets)
+        self.sent = []
+        self.bound = None
+
+    def bind(self, address):
+        self.bound = address
+
+    def setblocking(self, value):
+        self.blocking = value
+
+    def recvfrom_into(self, buffer):
+        if not self.packets:
+            raise OSError(11)
+        data, address = self.packets.pop(0)
+        buffer[:len(data)] = data
+        return len(data), address
+
+    def sendto(self, data, address):
+        self.sent.append((data, address))
+
+
+class Pool:
+    AF_INET = 2
+    SOCK_DGRAM = 2
+
+    def __init__(self, udp):
+        self.udp = udp
+
+    def socket(self, family, kind):
+        return self.udp
+
+
+def test_the_dns_answers_what_waits_and_stops_when_nothing_does():
+    udp = Udp([(dns_query("a.com"), ("192.168.4.2", 5000)), (b"junk", ("192.168.4.2", 5001)), (dns_query("b.com"), ("192.168.4.3", 5002))])
+    dns = remote.Dns(Pool(udp), "192.168.4.1")
+    dns.poll()
+    assert udp.bound == ("0.0.0.0", 53) and udp.blocking is False
+    assert [address for _, address in udp.sent] == [("192.168.4.2", 5000), ("192.168.4.3", 5002)]
+    dns.poll()  # nothing waits: no error
+    assert len(udp.sent) == 2
+
+
+def test_the_probes_of_the_phones_and_computers_are_known():
+    for path in ("/generate_204", "/hotspot-detect.html", "/connecttest.txt"):
+        assert path in remote.PORTAL_PATHS

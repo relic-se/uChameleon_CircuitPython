@@ -22,6 +22,7 @@ import os
 import time
 
 import settings
+import updater
 
 try:
     from typing import Any, Callable
@@ -246,6 +247,7 @@ class Api:
         uid: bytes|None = None,
         get: Callable = settings.get,
         save: Callable = settings.save,
+        updates: Any = None,
     ) -> None:
         self.device = device
         self.programs = programs
@@ -254,6 +256,7 @@ class Api:
         self._uid = uid
         self._get = get
         self._save = save
+        self.updates = updates if updates is not None else updater.Updater()
         self.auth = Auth(self._password, now, random)
         self._setup = None  # the values that wait for the footswitch
         self._state = "idle"  # idle, pending, confirmed, expired, error
@@ -353,6 +356,11 @@ class Api:
             ("PUT", "/api/settings"),
             ("PUT", "/api/remote"),
             ("POST", "/api/restart"),
+            ("GET", "/api/update"),
+            ("DELETE", "/api/update"),
+            ("POST", "/api/update/begin"),
+            ("PUT", "/api/update/file"),
+            ("POST", "/api/update/commit"),
         ):
             return 404, {"error": "not-found"}
 
@@ -362,6 +370,8 @@ class Api:
         if result != OK:
             return 401, {"error": result}
 
+        if path.startswith("/api/update"):
+            return self._update(method, path, body)
         if method == "GET":
             return 200, self._settings()
         if path == "/api/restart":
@@ -406,12 +416,30 @@ class Api:
             "values": values,
             "schema": settings.describe(programs),
             "programs": {name: self.programs.get_info(name) for name in programs},
+            "version": self.updates.version(),
             "remote": {
                 "mode": "wifi" if self._get("CIRCUITPY_WIFI_SSID") else "ap",
                 "ap_ssid": self._get("REMOTE_AP_SSID") or default_ssid(self._uid),
                 "wifi_ssid": self._get("CIRCUITPY_WIFI_SSID") or "",
             },
         }
+
+    def _update(self, method: str, path: str, body: bytes) -> tuple:
+        try:
+            if path == "/api/update":
+                if method == "DELETE":
+                    self.updates.abort()
+                return 200, self.updates.status()
+            data = self._json(body)
+            if path == "/api/update/begin":
+                return 200, self.updates.begin(data.get("manifest"))
+            if path == "/api/update/file":
+                return 200, self.updates.put(data.get("path"), data.get("offset"), data.get("data"))
+            result = self.updates.commit()
+            self.later(self._reset)
+            return 200, result
+        except updater.UpdateError as e:
+            return e.status, dict(e.extra, error="update", message=e.message)
 
     def _put_settings(self, body: bytes) -> tuple:
         data = self._json(body)
@@ -466,6 +494,66 @@ class Api:
         return 200, {"restart": True}
 
 
+# The captive portal of the pedal's own network: a phone or computer that joins it asks for a few
+# well known addresses to find out if it has internet. The pedal answers every name with its own
+# address, and sends those requests to the page, so that the page opens by itself as a sign-in page.
+
+PORTAL_PATHS = (
+    "/generate_204",  # Android
+    "/gen_204",
+    "/hotspot-detect.html",  # Apple
+    "/library/test/success.html",
+    "/connecttest.txt",  # Windows
+    "/ncsi.txt",
+    "/redirect",
+    "/canonical.html",  # Firefox
+    "/success.txt",
+    "/check_network_status.txt",
+)
+
+
+def dns_answer(query: bytes, ip: bytes) -> bytes|None:
+    """The answer to a DNS question, which says that the name is at ip whatever it is. Returns None
+    for something that isn't a question. Names that aren't asked for as an address get no answer."""
+    if len(query) < 17 or query[2] & 0xF8 or query[4:6] != b"\x00\x01":  # a standard query of one question
+        return None
+    i = 12
+    while i < len(query) and query[i]:
+        if query[i] & 0xC0:  # a compressed name can't be in the question
+            return None
+        i += query[i] + 1
+    end = i + 5  # the zero that ends the name, then the type and the class
+    if end > len(query):
+        return None
+    is_address = query[i + 1:i + 3] == b"\x00\x01"
+    reply = query[:2] + b"\x81\x80\x00\x01" + (b"\x00\x01" if is_address else b"\x00\x00") + b"\x00\x00\x00\x00"
+    reply += query[12:end]
+    if is_address:
+        reply += b"\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x3c\x00\x04" + ip
+    return reply
+
+
+class Dns:
+    """Answers the DNS questions of the clients of the pedal's own network."""
+
+    def __init__(self, pool: Any, address: str) -> None:
+        self._ip = bytes(int(part) for part in address.split("."))
+        self._socket = pool.socket(pool.AF_INET, pool.SOCK_DGRAM)
+        self._socket.bind(("0.0.0.0", 53))
+        self._socket.setblocking(False)
+        self._buffer = bytearray(256)
+
+    def poll(self) -> None:
+        for _ in range(4):  # as many as wait, but a few, as the program has to go on
+            try:
+                size, address = self._socket.recvfrom_into(self._buffer)
+            except OSError:
+                return  # nothing is waiting
+            reply = dns_answer(bytes(self._buffer[:size]), self._ip)
+            if reply:
+                self._socket.sendto(reply, address)
+
+
 class Remote:
     """The wifi network and the web server that serve the Api."""
 
@@ -475,6 +563,8 @@ class Remote:
         self._uid = uid
         self._server = None
         self._mdns = None
+        self._dns = None
+        self._ap = False
         self._next_poll = 0
         self._leds_held = False
 
@@ -483,7 +573,7 @@ class Remote:
         isn't possible."""
         import socketpool
         import wifi
-        from adafruit_httpserver import Server, Request, Response, JSONResponse, FileResponse
+        from adafruit_httpserver import Server, Request, Response, JSONResponse, FileResponse, Redirect
 
         host = self._connect(wifi)
         if host is None:
@@ -515,12 +605,30 @@ class Remote:
             ("/api/settings", ["GET", "PUT"]),
             ("/api/remote", "PUT"),
             ("/api/restart", "POST"),
+            ("/api/update", ["GET", "DELETE"]),
+            ("/api/update/begin", "POST"),
+            ("/api/update/file", "PUT"),
+            ("/api/update/commit", "POST"),
         ):
             server.route(path, methods)(respond)
 
         @server.route("/", "GET")
         def index(request: Request) -> Response:
             return FileResponse(request, "index.html", "/www", headers={"Cache-Control": "no-store"})
+
+        if self._ap:
+            # Joining the network of the pedal opens its page as the sign-in page of the network
+            pool = socketpool.SocketPool(wifi.radio)
+
+            def portal(request: Request) -> Response:
+                return Redirect(request, "http://" + host + "/")
+
+            for path in PORTAL_PATHS:
+                server.route(path, "GET")(portal)
+            try:
+                self._dns = Dns(pool, host)
+            except Exception:  # without it the page is still at the address of the pedal
+                self._dns = None
 
         server.socket_timeout = 0.5  # seconds a request may take to arrive, as it holds up the program
         server.start(host, PORT)
@@ -547,6 +655,7 @@ class Remote:
                 return str(wifi.radio.ipv4_address)
 
         # The pedal makes its own network, which is also what it does when the other can't be joined
+        self._ap = True
         if not wifi.radio.ap_active:
             wifi.radio.start_ap(
                 ssid=settings.get("REMOTE_AP_SSID") or default_ssid(self._uid),
@@ -576,6 +685,11 @@ class Remote:
                 self._server.poll()
             except Exception:  # a client that goes away halfway through a request
                 pass
+            if self._dns is not None:
+                try:
+                    self._dns.poll()
+                except Exception:
+                    pass
 
 
 def start(device: Any, programs: Any) -> Remote|None:
