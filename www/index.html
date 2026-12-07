@@ -1,0 +1,1210 @@
+<!doctype html>
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 Cooper Dalrymple (@relic-se)
+SPDX-License-Identifier: GPLv3
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>μChameleon</title>
+  <!-- Empty until the script draws the logo, so that the browser doesn't ask the pedal for /favicon.ico -->
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      --logo-bg: transparent;
+      --bg: #f6f6f4;
+      --card: #fff;
+      --text: #1d1d1b;
+      --muted: #6b6b66;
+      --line: #dcdcd6;
+      --accent: #185fa5;
+      --on-accent: #fff;
+      --danger: #a32d2d;
+      --warn-bg: #faeeda;
+      --warn: #633806;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --logo-bg: #f3f3ef;
+        --bg: #161615;
+        --card: #212120;
+        --text: #ececea;
+        --muted: #a1a19b;
+        --line: #3a3a37;
+        --accent: #85b7eb;
+        --on-accent: #042c53;
+        --danger: #f09595;
+        --warn-bg: #412402;
+        --warn: #fac775;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 16px/1.5 system-ui, sans-serif;
+    }
+
+    main {
+      max-width: 420px;
+      margin: 0 auto;
+      padding: 16px;
+    }
+
+    section {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      padding: 16px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+    }
+
+    section[hidden] {
+      display: none;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 500;
+    }
+
+    h2 {
+      margin: 4px 0 0;
+      padding-top: 12px;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 3px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    input[type=text],
+    input[type=password],
+    select {
+      width: 100%;
+      padding: 8px 10px;
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      color: var(--text);
+      font: inherit;
+      font-size: 15px;
+    }
+
+    input[type=range] {
+      width: 100%;
+    }
+
+    button {
+      padding: 9px 12px;
+      background: transparent;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      color: var(--text);
+      cursor: pointer;
+      font: inherit;
+      font-size: 15px;
+    }
+
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--on-accent);
+    }
+
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .hint {
+      margin: 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .err {
+      min-height: 18px;
+      margin: 0;
+      color: var(--danger);
+      font-size: 13px;
+    }
+
+    .note {
+      padding: 8px 10px;
+      background: var(--warn-bg);
+      border-radius: 8px;
+      color: var(--warn);
+      font-size: 13px;
+    }
+
+    .center {
+      text-align: center;
+    }
+
+    /* The logo has black lines, so it sits on a light tile in the dark theme */
+    .logo {
+      flex: none;
+      background: var(--logo-bg);
+      border-radius: 18%;
+    }
+
+    .logo.big {
+      display: block;
+      width: 120px;
+      height: 136px;
+      margin: 0 auto 10px;
+      padding: 8px;
+    }
+
+    .logo.small {
+      width: 30px;
+      height: 34px;
+      padding: 3px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand h1,
+    h1.name {
+      font-style: italic;
+    }
+
+    h1.name {
+      font-size: 26px;
+    }
+
+    /* The drawing of the pedal */
+    .pd {
+      align-self: center;
+      width: 100%;
+      max-width: 340px;
+    }
+
+    .pd text {
+      fill: var(--text);
+      font-size: 14px;
+      font-weight: 600;
+      text-anchor: middle;
+    }
+
+    .pd .e {
+      text-anchor: end;
+    }
+
+    .pd .s {
+      text-anchor: start;
+    }
+
+    .pd .t {
+      font-size: 11px;
+    }
+
+    .pd .i {
+      font-style: italic;
+    }
+
+    .pd .body {
+      fill: var(--bg);
+      stroke: var(--muted);
+      stroke-width: 2;
+    }
+
+    .pd .ring,
+    .pd .tick {
+      fill: none;
+      stroke: var(--muted);
+      stroke-linecap: round;
+    }
+
+    .pd .ring {
+      stroke-width: 7;
+    }
+
+    .pd .tick {
+      stroke-width: 3;
+    }
+
+    .pd .cap {
+      fill: var(--card);
+      stroke: var(--text);
+      stroke-width: 2.5;
+    }
+
+    .pd .pin,
+    .pd .grid {
+      fill: none;
+      stroke: var(--text);
+      stroke-linecap: round;
+    }
+
+    .pd .pin {
+      stroke-width: 4;
+    }
+
+    .pd .grid {
+      stroke-width: 1.4;
+    }
+
+    .pd .led {
+      fill: var(--danger);
+      stroke: var(--text);
+      stroke-width: 2;
+    }
+  </style>
+</head>
+<body>
+  <!-- The logo of the hardware repository (assets/uchameleon-logo-kam.svg) without its hidden tracing layer -->
+  <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+    <symbol id="logo" viewBox="0 0 285 328.5"><g transform="translate(-41.5,-51.3)" fill="none" stroke="#000" stroke-width="5.7" stroke-linecap="round" stroke-linejoin="round"><path fill="#652f8f" stroke="none" d="m155.2,54.2 c-5.4-.2-10.8,.2-16.1,1 -5.1,.7-10.3,1.8-15.4,2.9 -3.3,.7-6.6,1.5-9.9,1.7 -3.7,.1-7.5-.6-11.2,0 -1.1,.2-2.2,.5-3.2,.9 -1,.5-1.9,1.1-2.6,2 -1.1,1.3-1.6,3-2,4.6 -.4,1.7-.8,3.4-1.7,4.9 -1.1,1.7-2.8,3-4.1,4.5 -1.3,1.6-2.1,3.5-2.3,5.6 -.2,2,.2,4.1,1.1,5.9 l-2.1,3.5 c-.9,3.9-1.2,7.9-.9,11.9 .8,13,7.4,24.8,14.5,35.7 8.7,13.2,18.5,25.8,29.3,37.4 l0,23.4 0,0 c-3.5-4-6.9-8-10.4-12 -2.5-2.9-5-5.8-7.4-8.7 -4.3-4.9-8.6-9.8-12.7-14.8 -2.3-2.9-4.6-5.9-6.1-9.4 -3-7.1-2.4-15.3-5.2-22.5 -2.2-5.5-6.3-10.1-9-15.3 -3.2-6.4-4.3-13.6-6.1-20.6 -.4-1.4-.8-2.9-1.8-4 -.5-.5-1.2-1-1.9-1.2 -.3-.1-.6-.1-.8,0 -.5,0-.9,.2-1.4,.4 -.4,.2-.7,.6-.9,1 -.2,.4-.4,.8-.4,1.2 -.1,.9,0,1.8,.1,2.7 1.1,9.8,1.6,19.7,1.4,29.6 0,0-14.6-28-18.3-28.1 -6.3-.2-.6,12.7,6.5,27.8 3.5,7.5-3.1,10.4,1.4,22.7 0,0,1.6,13.5,9.8,18.5 4.7,4.9,6,6.2,11,11.7 20.7,18.6,38,54.5,52.3,62.7 3.8,.7,7.1,2.7,15.7-4.5 0,0,1.8,19.6,15.3,32.4 -16.6-4.4-32.8-6.7-45.9,4.4 l-.2,0 c-9.9,9.2-16.1,21.3-17.4,33.8 -1.1,10.1,1,20.3,5.9,29.5 6,11.2,16.3,20.6,28.8,26.4 l0,.2 c.6,.2,1.1,.4,1.7,.6 .4,.2,.8,.3,1.1,.5 l.1-.1 c20,7.6,41.4,11.8,62.7,11.9 3.7,0,7.3,0,11-.2 l0-.1 c6.3-.5,12.5-1.7,18.6-3.5 10.1-3.2,19.5-8.3,27.7-15 3.2-2.5,6.3-5.2,9.3-8 6-5.6,11.5-11.7,16.5-18.2 2.1-2.5,3.9-5.1,5.5-7.9 2-3.6,3.6-7.5,5.3-11.2 1.7-3.8,3.5-7.5,5.1-11.3 1.3-3.2,2.5-6.5,3.9-9.7 2-4.3,4.4-8.3,6.9-12.3 1.4-2.2,2.7-4.4,4.4-6.3 2-2.4,4.3-4.5,6.4-6.9 .9-1,1.7-2.1,2.4-3.2 2.8-4.1,4.4-9.1,4.2-14.1 -.2-3.2-1.2-6.3-2.8-9.1 -1.8-3.2-4.5-5.9-7.6-7.9 -1.9-1.2-3.9-2.1-6-2.6 l-.4-.2 c1.6-2.5,3-5.1,3.9-7.9 1.9-5.6,2.4-11.8,.8-17.6 -1.6-5.7-5.2-10.9-10.3-13.9 -3-1.8-6.5-2.8-10-2.9 l-1.9-.4 c1.1-1.8,2.1-3.8,2.8-5.8 2.2-6.1,2.7-13,.7-19.2 -1-3.1-2.6-6-4.8-8.5 -2.2-2.4-4.9-4.4-7.9-5.5 -2.6-1-5.5-1.4-8.3-1.6 -3.3-.3-6.6-.4-10-.4 l-2.2,.1 c1.3-6.1,.7-12.7-1.9-18.4 -2-4.2-5-8-8.7-10.7 -3.5-2.6-7.7-4.4-12-5 -5.1-.6-10.3,.5-14.6,3.2 -1.5,.9-2.9,2-4.1,3.3 l-.1,0 c1.2-3.8,3.1-7.5,5.7-10.6 1.4-1.7,3-3.3,4.5-5 3.5-3.8,6.7-7.9,8.8-12.6 2-4.7,2.9-10.1,1.6-15.1 -.6-2.3-1.7-4.5-3.3-6.2 -2.4-2.5-6-3.7-9.5-4.1 -3.5-.4-7,.1-10.5,.3 -4.1,.3-8.3,.4-12.4,0 -4.3-.4-8.4-1.4-12.7-1.9 -3.1-.4-6.2-.6-9.2-1.4 -3.6-1-6.9-2.8-10.3-4.1 -5-2-10.3-2.9-15.7-3.1 z"/><path fill="#e90e8b" stroke="none" d="m120.6,58.8 c-2.2,.5-4.5,.9-6.8,1 -3.7,.1-7.5-.6-11.2,0 -1.1,.2-2.2,.5-3.2,.9 -1,.5-1.9,1.1-2.6,2 -1.1,1.3-1.6,3-2,4.6 -.4,1.7-.8,3.4-1.7,4.9 -1.1,1.7-2.8,3-4.1,4.5 -1.3,1.6-2.1,3.5-2.3,5.6 -.2,2,.2,4.1,1.1,5.9 l-2.1,3.5 c-.9,3.9-1.2,7.9-.9,11.9 .8,13,7.4,24.8,14.5,35.7 8.7,13.2,18.5,25.8,29.3,37.4 l0,23.4 0,0 c-3.5-4-6.9-8-10.4-12 -2.5-2.9-5-5.8-7.4-8.7 -4.3-4.9-8.6-9.8-12.7-14.8 -2.3-2.9-4.6-5.9-6.1-9.4 -3-7.1-2.4-15.3-5.2-22.5 -2.2-5.5-6.3-10.1-9-15.3 -3.2-6.4-4.3-13.6-6.1-20.6 -.4-1.4-.8-2.9-1.8-4 -.5-.5-1.2-1-1.9-1.2 -.3-.1-.6-.1-.8,0 -.5,0-.9,.2-1.4,.4 -.4,.2-.7,.6-.9,1 -.2,.4-.4,.8-.4,1.2 -.1,.9,0,1.8,.1,2.7 1.1,9.8,1.6,19.7,1.4,29.6 0,0-14.6-28-18.3-28.1 -6.3-.2-.6,12.7,6.5,27.8 3.5,7.5-3.1,10.4,1.4,22.7 0,0,1.6,13.5,9.8,18.5 4.7,4.9,6,6.2,11,11.7 20.7,18.6,38,54.5,52.3,62.7 3.8,.7,7.1,2.7,15.7-4.5 0,0,1.8,19.6,15.3,32.4 -16.6-4.4-32.8-6.7-45.9,4.4 l-.2,0 c-9.9,9.2-16.1,21.3-17.4,33.8 -1.1,10.1,1,20.3,5.9,29.5 2.6,4.9,6,9.4,10.1,13.4 17,3.8,37.9,1.8,52.6-7.3 7.8-4.8,9-4.9,14.4-11.9 4.1-5.2,.3-32.2,3.8-37.9 2.1-3.5,14.6,4.6,18.6,4.6 68-.7,17.6-40.7,16.7-95.3 -.2-13.5-9.9-30.9-18.1-41.7 -13.2-17.6-55.2-19.4-63.9-36.8 -4.8-9.6-11.9-21.1-16.7-30.6 -1.6-3.2,1.7-6.2,2.8-8.4 1.4-2.8-2.8-6.7-2.8-10.4 0-4.5,1.5-11.2,1-16.3 z"/><path d="m66,126.5 c0,0-13.1-29.7-18.3-28.1 -7.9,2.5-.6,12.7,6.5,27.8 3.5,7.5-3.1,10.4,1.4,22.7 0,0,1.6,13.5,9.8,18.5 4.7,4.9,6,6.2,11,11.7 20.7,18.6,38,54.5,52.3,62.7 3.8,.7,7.1,2.7,15.7-4.5 0,0,1.8,19.6,15.3,32.4 -16.8-4.5-33.4-6.8-46.5,5"/><path stroke-width="5.4" transform="matrix(1.131,0,0,0.99,-333.958,-228.967)" d="m395.8,507.9 c-8.7,9.2-14.3,21.5-15.4,34.1 -.9,10.2,.9,20.5,5.3,29.8 5.7,12.2,15.8,22.2,27.9,28"/><path transform="translate(-280.243,-233.942)" d="m411.1,597.9 c20.8,8.3,43.2,12.8,65.7,13 3.7,0,7.3,0,11-.3"/><path transform="translate(-280.243,-233.942)" d="m587.5,463.3 c2.1,.6,4.2,1.5,6,2.7 3.1,2,5.8,4.7,7.7,7.8 1.6,2.8,2.6,5.9,2.7,9.2 .3,5-1.4,9.9-4.1,14 -.7,1.1-1.6,2.2-2.5,3.2 -2,2.4-4.4,4.5-6.4,6.9 -1.6,2-3,4.2-4.3,6.4 -2.5,4-5,8-7,12.3 -1.4,3.2-2.6,6.4-3.9,9.6 -1.6,3.8-3.4,7.5-5.1,11.3 -1.7,3.8-3.2,7.6-5.2,11.2 -1.6,2.8-3.4,5.5-5.5,8 -5,6.5-10.6,12.6-16.6,18.1 -3,2.8-6.1,5.5-9.3,8.1 -8.2,6.7-17.6,11.8-27.7,14.9 -6.2,2-12.7,3.2-19.1,3.6"/><path transform="translate(-280.243,-233.942)" d="m542.2,379.4 c3.3,0,6.6,.1,9.9,.4 2.8,.3,5.6,.7,8.3,1.7 3.1,1.1,5.8,3.1,8,5.5 2.2,2.4,3.8,5.3,4.8,8.4 2,6.2,1.5,13.1-.8,19.2 -1.1,3-2.6,5.8-4.5,8.3 -2.5,3.1-5.8,5.6-9.6,7"/><path transform="translate(-280.243,-233.942)" d="m571.6,420.8 c3.5,.1,6.9,1.1,9.9,2.9 5.1,3,8.8,8.2,10.4,14 1.6,5.7,1.1,11.9-.8,17.5 -1,2.9-2.4,5.7-4.2,8.3"/><path transform="translate(-280.243,-233.942)" d="m409.6,434.5 c-2.8-10.8-1.1-22.7,4.7-32.2 5.8-9.5,15.5-16.6,26.4-19.2 3.5-.8,7.1-1.2,10.8-1.2 2.9-.1,5.8,.1,8.6,.7 2.8,.6,5.6,1.7,7.9,3.4 1.5,1.1,2.8,2.5,4.2,3.8 1.7,1.6,3.6,3,5,4.9 1.3,1.9,2.1,4.3,2,6.7"/><path fill="#f1e94d" stroke="none" d="m142.6,118.4 c-.8,9.5-4.9,20-7.1,29.9 -.1,.5-1.8,2.4-.9,2.9 .6,.4,7.7-8.6,8.5-9.6 6.5-7.8,18.4-18.9,24.4-27.2 6.6-9.1,13.9-16.7,19.1-26 1.9-3.4-22.2,.3-20.7-1.4 5.3-6.1,9.6-12.3,12.8-18.7 -6.8,1.8-18.6-10.5-28-8.1 -2,6.3-37.3,40-36.7,40.5 1.4,1.6,12.9,1.2,15,.7 l15.9-.2 z"/><path fill="#fff" d="M169.9,97.9 A19.5,19,0,0,1,150.3,116.9 19.5,19,0,0,1,130.8,97.9 19.5,19,0,0,1,150.3,78.9 19.5,19,0,0,1,169.9,97.9 Z"/><path transform="translate(-280.243,-233.942)" d="m425,470.9 c12.3-5.2,23.2-13.5,31.4-24 1.2-1.5,2.3-3.1,3.7-4.5 1.3-1.4,2.9-2.6,4.6-3.4 .8-.3,1.7-.6,2.5-.8 5.8-1.8,11-5.3,14.9-9.9"/><path transform="translate(-280.243,-233.942)" d="m493.3,360.3 c1.7-4.8,5.1-9,9.4-11.6 4.3-2.7,9.6-3.8,14.6-3.3 4.4,.5,8.5,2.3,12,5 3.7,2.8,6.7,6.5,8.7,10.8 4,8.6,3.4,19.3-1.6,27.3"/><path transform="translate(-280.243,-233.942)" d="m346.2,359 c-.5-9.1-1.2-18.1-2-27.2 -.1-1.1-.2-2.2,0-3.3 .1-.5,.3-1.1,.6-1.5 .3-.5,.7-.9,1.2-1.2 .7-.4,1.5-.5,2.2-.3 .7,.1,1.4,.5,2,1 1.2,1,1.8,2.4,2.4,3.8 2.5,6.8,2.5,14.4,5.5,21 2.4,5.4,6.7,9.9,8.9,15.4 1.5,3.6,2,7.4,2.6,11.2 .6,3.8,1.1,7.7,2.6,11.3 1.5,3.4,3.7,6.4,6.1,9.3 4.1,5.1,8.4,9.9,12.7,14.9 2.5,2.9,5,5.8,7.5,8.7 3.4,4,6.9,8,10.3,12"/><path transform="translate(-280.922,-235.981)" d="m409.5,412.7 c-10.7-11.7-20.5-24.2-29.3-37.4 -7.2-10.9-13.8-22.7-14.5-35.7 -.2-4,.1-8,1-11.9 l2-3.6 c-.9-1.8-1.3-3.9-1.1-5.8 .2-2,1-4,2.3-5.6 1.3-1.6,3-2.8,4.1-4.5 .9-1.5,1.3-3.2,1.7-4.9 .4-1.7,.9-3.4,2-4.7 .7-.9,1.6-1.5,2.7-1.9 1-.5,2.1-.8,3.1-1 3.7-.6,7.5,.1,11.2,0 3.4-.1,6.7-.9,10-1.6 5.1-1.1,10.2-2.2,15.3-2.9 10.7-1.5,21.9-1.8,31.9,2 3.5,1.3,6.8,3.2,10.3,4.2 3,.8,6.1,1,9.3,1.4 4.2,.5,8.4,1.5,12.6,1.9 4.1,.4,8.3,.3,12.4,0 3.5-.3,7-.7,10.5-.3 3.5,.4,7,1.6,9.5,4 1.7,1.7,2.7,3.9,3.3,6.2 1.3,5,.5,10.4-1.6,15.2 -2,4.7-5.3,8.9-8.7,12.6 -1.5,1.6-3.1,3.2-4.6,5 -2.5,3.1-4.5,6.7-5.6,10.5"/><path transform="matrix(0.876,0,0,0.876,-229.818,-198.132)" d="m386.7,306.2 c-.5-.6-1.2-1.1-2-1.3 -.8-.2-1.6-.2-2.4,.2 -.8,.3-1.4,.8-1.8,1.4 -.5,.7-.7,1.5-.8,2.3 0,.6,.1,1.2,.5,1.6 .2,.2,.4,.4,.7,.5 .3,.1,.6,.1,.9,.1 .4-.1,.7-.4,.9-.7 .2-.3,.4-.7,.6-1 .8-1.3,2-2.4,3.4-3.1 z"/><path fill="#2aabe2" stroke-width="2.8" transform="translate(-280.243,-233.942)" d="m434.1,328.3 c-2.1-.9-4.5-1-6.7-.2 -1.4,.5-2.8,1.5-3.7,2.7 -1,1.2-1.6,2.7-1.6,4.3 -.1,1.5,.3,3.1,1.1,4.4 .8,1.3,2.1,2.3,3.6,2.8 1.3,.4,2.8,.4,4.1,0 1.4-.4,2.6-1.2,3.5-2.2 1.4-1.5,2.2-3.6,2.3-5.6 0-2.1-.7-4.1-2.1-5.7"/><path d="m158.3,268.2 c12.7,11.1,10.8,5.1,20.6,23.9 2.7,5.2,5.4,13.8,5.1,19.3"/><path d="m177.9,290 c5.1,2.2,8.4,6.6,14.1,7.8 23,5.3,42.3,2.2,50.3-21.8"/><path d="m226.2,296.3 c29.5-6.5,26.3-18.4,32.8-26.8"/><path d="m155.2,317.8 c6.9-6,1.3-14.7-4.4-18.2 -7.2-4.4-22.9,4.9-23.9,14.5 -2.4,25.3,41.5,33.1,51.9,14 3-5.5,5.1-15.3,5.2-17.7"/><path d="m88,87.9 c3.9,5.7,13.2,12.3,17.1,22.7 .9,1.9,4.4,7.3,5,9 1.5,4.5,9.1,15.5,14.7,10"/></g></symbol>
+  </svg>
+
+  <main>
+
+    <section id="loading">
+      <p class="center hint" id="loadtext">Connecting to your pedal…</p>
+    </section>
+
+    <section id="unlock" hidden>
+      <div class="center">
+        <svg class="logo big" aria-hidden="true"><use href="#logo"></use></svg>
+        <h1 class="name">μChameleon</h1>
+        <p class="hint">Pedal <span class="pid"></span></p>
+      </div>
+      <div>
+        <label for="upw">Pedal password</label>
+        <input type="password" id="upw" autocomplete="current-password">
+        <p class="err" id="uerr"></p>
+      </div>
+      <button class="primary" id="unlockbtn">Unlock</button>
+    </section>
+
+    <section id="setup" hidden>
+      <div class="center">
+        <svg class="logo big" aria-hidden="true"><use href="#logo"></use></svg>
+        <h1>Set up your μChameleon</h1>
+        <p class="hint">Pedal <span class="pid"></span> is using its default passwords.</p>
+      </div>
+      <div>
+        <label for="spw">Pedal password</label>
+        <input type="password" id="spw" autocomplete="new-password">
+      </div>
+      <div>
+        <label for="spw2">Confirm</label>
+        <input type="password" id="spw2" autocomplete="new-password">
+      </div>
+      <h2>Network</h2>
+      <div>
+        <label for="smode">Connection</label>
+        <select id="smode">
+          <option value="ap">Pedal's own network</option>
+          <option value="wifi">Join my wifi</option>
+        </select>
+      </div>
+      <div class="wifi" hidden>
+        <label for="swssid">Wifi name</label>
+        <input type="text" id="swssid">
+      </div>
+      <div class="wifi" hidden>
+        <label for="swpw">Wifi password</label>
+        <input type="password" id="swpw">
+      </div>
+      <div>
+        <label for="sssid" id="sssidl">Network name</label>
+        <input type="text" id="sssid">
+      </div>
+      <div>
+        <label for="sapw" id="sapwl">New network password</label>
+        <input type="password" id="sapw" autocomplete="new-password">
+        <p class="hint">8 to 63 characters. The default can't be kept.</p>
+      </div>
+      <p class="err" id="serr"></p>
+      <button class="primary" id="setupbtn">Continue</button>
+    </section>
+
+    <section id="confirm" hidden>
+      <div class="center" id="chead">
+        <h1>Press the left footswitch</h1>
+        <p class="hint">
+          Both LEDs are blinking. Press within <span id="ctime">30</span> seconds to prove the pedal is yours.
+        </p>
+      </div>
+      <div class="note" id="cnote" hidden></div>
+      <p class="err" id="cerr"></p>
+      <button id="cancelbtn">Cancel</button>
+    </section>
+
+    <section id="settings" hidden>
+      <div class="row">
+        <div class="brand">
+          <svg class="logo small" aria-hidden="true"><use href="#logo"></use></svg>
+          <h1>μChameleon</h1>
+        </div>
+        <button id="remotebtn">Remote access</button>
+      </div>
+      <svg id="pedal" class="pd" viewBox="224 340 346 442" role="img"></svg>
+      <div>
+        <label for="program">Program</label>
+        <select id="program"></select>
+        <p class="hint" id="pdesc"></p>
+      </div>
+      <div>
+        <div class="row">
+          <label for="in">Input gain</label>
+          <span id="inv" class="hint"></span>
+        </div>
+        <input type="range" id="in">
+      </div>
+      <div>
+        <div class="row">
+          <label for="out">Output gain</label>
+          <span id="outv" class="hint"></span>
+        </div>
+        <input type="range" id="out">
+      </div>
+      <p class="hint">The program and the gains change right away.</p>
+      <h2>Needs a restart</h2>
+      <div>
+        <label for="rate">Sample rate</label>
+        <select id="rate"></select>
+      </div>
+      <div class="row">
+        <label for="mono" style="margin: 0">Mono</label>
+        <input type="checkbox" id="mono">
+      </div>
+      <div class="row">
+        <label for="usb" style="margin: 0">USB audio</label>
+        <input type="checkbox" id="usb">
+      </div>
+      <div class="note" id="restartnote" hidden>Restart the pedal to apply.</div>
+      <p class="err" id="gerr"></p>
+      <button id="restartbtn">Save and restart</button>
+    </section>
+
+    <section id="remote" hidden>
+      <div class="row">
+        <div class="brand">
+          <svg class="logo small" aria-hidden="true"><use href="#logo"></use></svg>
+          <h1>Remote access</h1>
+        </div>
+        <button id="backbtn">Back</button>
+      </div>
+      <div>
+        <label for="rmode">Connection</label>
+        <select id="rmode">
+          <option value="ap">Pedal's own network</option>
+          <option value="wifi">Join my wifi</option>
+        </select>
+      </div>
+      <div class="rwifi" hidden>
+        <label for="rwssid">Wifi name</label>
+        <input type="text" id="rwssid">
+      </div>
+      <div class="rwifi" hidden>
+        <label for="rwpw">Wifi password</label>
+        <input type="password" id="rwpw" autocomplete="off">
+        <p class="hint">Leave empty to keep it.</p>
+      </div>
+      <div>
+        <label for="rssid">Network name</label>
+        <input type="text" id="rssid">
+      </div>
+      <div>
+        <label for="rapw">New network password</label>
+        <input type="password" id="rapw" autocomplete="new-password">
+        <p class="hint">Leave empty to keep it. 8 to 63 characters.</p>
+      </div>
+      <h2>Pedal password</h2>
+      <div>
+        <label for="rpw">New password</label>
+        <input type="password" id="rpw" autocomplete="new-password">
+      </div>
+      <div>
+        <label for="rpw2">Confirm</label>
+        <input type="password" id="rpw2" autocomplete="new-password">
+      </div>
+      <p class="hint">Passwords are never shown, and the pedal never sends them back.</p>
+      <p class="err" id="rerr"></p>
+      <button class="primary" id="rsavebtn">Save and restart</button>
+    </section>
+
+  </main>
+
+  <script>
+    "use strict";
+
+    // SHA-256 and HMAC, since crypto.subtle only exists on https pages and the pedal doesn't have one
+    var K = [];
+    var H0 = [];
+
+    // The constants are the fractional parts of the cube roots (K) and square roots (H0) of the first primes
+    (function () {
+      var primes = [];
+      var n = 2;
+      while (primes.length < 64) {
+        var isPrime = true;
+        for (var d = 0; d < primes.length && primes[d] * primes[d] <= n; d++) {
+          if (n % primes[d] === 0) {
+            isPrime = false;
+            break;
+          }
+        }
+        if (isPrime) {
+          primes.push(n);
+        }
+        n++;
+      }
+      for (var i = 0; i < 64; i++) {
+        K.push((Math.pow(primes[i], 1 / 3) % 1 * 4294967296) | 0);
+        if (i < 8) {
+          H0.push((Math.pow(primes[i], 1 / 2) % 1 * 4294967296) | 0);
+        }
+      }
+    })();
+
+    function sha256(m) {
+      // Pad the message with a 1 bit, zeros and its length in bits, to a multiple of 64 bytes
+      var l = m.length;
+      var n = ((l + 9 + 63) >> 6) << 6;
+      var b = new Uint8Array(n);
+      b.set(m);
+      b[l] = 0x80;
+      var dv = new DataView(b.buffer);
+      dv.setUint32(n - 8, Math.floor(l / 536870912));
+      dv.setUint32(n - 4, (l << 3) >>> 0);
+
+      var h = H0.slice();
+      var w = new Array(64);
+      var i;
+      for (var o = 0; o < n; o += 64) {
+        for (i = 0; i < 16; i++) {
+          w[i] = dv.getUint32(o + i * 4) | 0;
+        }
+        for (i = 16; i < 64; i++) {
+          var x = w[i - 15];
+          var y = w[i - 2];
+          var s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3);
+          var s1 = ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10);
+          w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+        }
+
+        var a = h[0];
+        var bb = h[1];
+        var c = h[2];
+        var d = h[3];
+        var e = h[4];
+        var f = h[5];
+        var g = h[6];
+        var hh = h[7];
+        for (i = 0; i < 64; i++) {
+          var S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+          var t1 = (hh + S1 + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0;
+          var S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+          var t2 = (S0 + ((a & bb) ^ (a & c) ^ (bb & c))) | 0;
+          hh = g;
+          g = f;
+          f = e;
+          e = (d + t1) | 0;
+          d = c;
+          c = bb;
+          bb = a;
+          a = (t1 + t2) | 0;
+        }
+
+        h[0] = (h[0] + a) | 0;
+        h[1] = (h[1] + bb) | 0;
+        h[2] = (h[2] + c) | 0;
+        h[3] = (h[3] + d) | 0;
+        h[4] = (h[4] + e) | 0;
+        h[5] = (h[5] + f) | 0;
+        h[6] = (h[6] + g) | 0;
+        h[7] = (h[7] + hh) | 0;
+      }
+
+      var out = new Uint8Array(32);
+      var ov = new DataView(out.buffer);
+      for (i = 0; i < 8; i++) {
+        ov.setUint32(i * 4, h[i] >>> 0);
+      }
+      return out;
+    }
+
+    function hmac(key, msg) {
+      if (key.length > 64) {
+        key = sha256(key);
+      }
+      var k = new Uint8Array(64);
+      k.set(key);
+
+      var inner = new Uint8Array(64 + msg.length);
+      var outer = new Uint8Array(96);
+      var i;
+      for (i = 0; i < 64; i++) {
+        inner[i] = k[i] ^ 0x36;
+      }
+      inner.set(msg, 64);
+      for (i = 0; i < 64; i++) {
+        outer[i] = k[i] ^ 0x5c;
+      }
+      outer.set(sha256(inner), 64);
+      return sha256(outer);
+    }
+
+    var enc = new TextEncoder();
+
+    function hex(bytes) {
+      return Array.prototype.map.call(bytes, function (x) {
+        return (x < 16 ? "0" : "") + x.toString(16);
+      }).join("");
+    }
+
+    function unhex(text) {
+      var bytes = new Uint8Array(text.length / 2);
+      for (var i = 0; i < bytes.length; i++) {
+        bytes[i] = parseInt(text.substr(i * 2, 2), 16);
+      }
+      return bytes;
+    }
+
+    function concat(a, b) {
+      var result = new Uint8Array(a.length + b.length);
+      result.set(a);
+      result.set(b, a.length);
+      return result;
+    }
+
+    // Hides a password from someone who listens to the network. Doing it again shows it again.
+    function mask(label, data, counter) {
+      var stream = new Uint8Array(0);
+      var block = 0;
+      while (stream.length < data.length) {
+        stream = concat(stream, hmac(S.key, enc.encode("mask|" + label + "|" + counter + "|" + block)));
+        block++;
+      }
+      return data.map(function (x, i) {
+        return x ^ stream[i];
+      });
+    }
+
+    // The session with the pedal
+    var S = {pw: null, key: null, counter: 0, info: null, schema: null, values: null, remote: null};
+    var queue = Promise.resolve();
+
+    function $(id) {
+      return document.getElementById(id);
+    }
+
+    function show(id) {
+      Array.prototype.forEach.call(document.querySelectorAll("main > section"), function (section) {
+        section.hidden = section.id !== id;
+      });
+    }
+
+    function sleep(ms) {
+      return new Promise(function (resolve) {
+        setTimeout(resolve, ms);
+      });
+    }
+
+    async function send(method, path, body, signed) {
+      var headers = {"Content-Type": "application/json"};
+      var text = "";
+
+      if (signed) {
+        var counter = S.counter + 1;
+        if (typeof body === "function") {
+          body = body(counter);
+        }
+        text = body === undefined ? "" : JSON.stringify(body);
+        var head = enc.encode(counter + "\n" + method + "\n" + path + "\n");
+        headers["X-Counter"] = String(counter);
+        headers["X-Signature"] = hex(hmac(S.key, concat(head, enc.encode(text))));
+        S.counter = counter;
+      } else if (body !== undefined) {
+        text = JSON.stringify(body);
+      }
+
+      var response = await fetch(path, {
+        method: method,
+        headers: headers,
+        body: method === "GET" ? undefined : text,
+        cache: "no-store",
+      });
+      var data = {};
+      try {
+        data = await response.json();
+      } catch (e) {
+        // No body, or not JSON
+      }
+      return {status: response.status, data: data};
+    }
+
+    async function hello() {
+      var r = await send("GET", "/api/hello");
+      S.info = r.data;
+      S.counter = 0;
+      S.key = S.pw !== null && r.data.nonce ? hmac(enc.encode(S.pw), unhex(r.data.nonce)) : null;
+      Array.prototype.forEach.call(document.querySelectorAll(".pid"), function (element) {
+        element.textContent = r.data.id;
+      });
+      return r.data;
+    }
+
+    // A signed request that starts a new session if the pedal lost this one, as it does when a program loads
+    function authed(method, path, body) {
+      var run = async function () {
+        for (var attempt = 0; attempt < 3; attempt++) {
+          if (!S.key) {
+            await hello();
+          }
+          var r = await send(method, path, body, true);
+          if (r.status === 401 && r.data.error === "no-session") {
+            S.key = null;
+            continue;
+          }
+          return r;
+        }
+        throw new Error("The pedal didn't answer");
+      };
+      // Requests are sent one at a time, as the pedal refuses a counter that is lower than the last
+      var p = queue.then(run, run);
+      queue = p.catch(function () {});
+      return p;
+    }
+
+    function failure(r) {
+      if (r.status === 429) {
+        return "Too many tries. Try again in " + r.data.retry + " seconds.";
+      }
+      if (r.status === 401) {
+        return "That's not the pedal password.";
+      }
+      return r.data.message || "The pedal couldn't do that.";
+    }
+
+    // Waits for the pedal to come back after it restarted or loaded a program, then opens it again
+    async function waitForPedal(text) {
+      $("loadtext").textContent = text;
+      show("loading");
+      S.key = null;
+      await sleep(2000);
+      for (var i = 0; i < 40; i++) {
+        try {
+          await hello();
+          await openSettings();
+          return;
+        } catch (e) {
+          await sleep(1500);
+        }
+      }
+      $("loadtext").textContent = "The pedal didn't come back. Join its network again and reload this page.";
+    }
+
+    // Setup, for a pedal that doesn't have a password yet
+    function wifiMode(className, wifi) {
+      Array.prototype.forEach.call(document.querySelectorAll("." + className), function (element) {
+        element.hidden = !wifi;
+      });
+    }
+
+    $("smode").onchange = function () {
+      var wifi = $("smode").value === "wifi";
+      wifiMode("wifi", wifi);
+      $("sssidl").textContent = wifi ? "Network name if the wifi can't be joined" : "Network name";
+      $("sapwl").textContent = wifi ? "New password if the wifi can't be joined" : "New network password";
+    };
+
+    $("setupbtn").onclick = async function () {
+      var err = $("serr");
+      err.textContent = "";
+      if ($("spw").value !== $("spw2").value) {
+        err.textContent = "The passwords aren't the same.";
+        return;
+      }
+
+      var body = {
+        password: $("spw").value,
+        mode: $("smode").value,
+        ap_ssid: $("sssid").value,
+        ap_password: $("sapw").value,
+      };
+      if (body.mode === "wifi") {
+        body.wifi_ssid = $("swssid").value;
+        body.wifi_password = $("swpw").value;
+      }
+
+      var r = await send("POST", "/api/setup", body);
+      if (r.status !== 200) {
+        err.textContent = r.data.message || "The pedal couldn't do that.";
+        return;
+      }
+      S.setupSsid = body.mode === "wifi" ? body.wifi_ssid : body.ap_ssid;
+      watchSetup();
+    };
+
+    // Follows the setup while the pedal waits for the footswitch
+    async function watchSetup() {
+      show("confirm");
+      $("cnote").hidden = true;
+      $("chead").hidden = false;
+      $("cancelbtn").hidden = false;
+      $("cerr").textContent = "";
+
+      var waited = false;
+      var saved = function () {
+        $("chead").hidden = true;
+        $("cancelbtn").hidden = true;
+        $("cnote").hidden = false;
+        $("cnote").textContent = "Saved. The pedal is restarting. Join " + (S.setupSsid || "its network") + " with your new password.";
+      };
+
+      for (;;) {
+        var r;
+        try {
+          r = await send("GET", "/api/setup");
+        } catch (e) {
+          // The pedal went away while it waited for the footswitch, which is it restarting
+          if (waited) {
+            saved();
+            return;
+          }
+          await sleep(1000);
+          continue;
+        }
+
+        // A pedal that has a password no longer has a setup, so after it was pressed this is the restart
+        if (waited && r.status === 403) {
+          saved();
+          return;
+        }
+
+        var status = r.data.status;
+        if (status === "pending") {
+          waited = true;
+          $("ctime").textContent = r.data.remaining;
+        } else if (status === "confirmed") {
+          saved();
+          return;
+        } else if (status === "expired") {
+          show("setup");
+          $("serr").textContent = "The footswitch wasn't pressed in time. Send the setup again.";
+          return;
+        } else if (status === "error") {
+          show("setup");
+          $("serr").textContent = "The pedal's storage is in use over USB.";
+          return;
+        } else {
+          show("setup");
+          return;
+        }
+        await sleep(1000);
+      }
+    }
+
+    $("cancelbtn").onclick = async function () {
+      await send("DELETE", "/api/setup");
+      show("setup");
+    };
+
+    // Unlock
+    $("unlockbtn").onclick = async function () {
+      var err = $("uerr");
+      err.textContent = "";
+      var password = $("upw").value;
+      if (!password) {
+        err.textContent = "Enter the password first.";
+        return;
+      }
+
+      S.pw = password;
+      try {
+        await hello();
+        var r = await authed("GET", "/api/settings");
+        if (r.status !== 200) {
+          S.pw = null;
+          S.key = null;
+          err.textContent = failure(r);
+          return;
+        }
+        load(r.data);
+        show("settings");
+      } catch (e) {
+        S.pw = null;
+        err.textContent = "The pedal didn't answer.";
+      }
+    };
+
+    $("upw").onkeydown = function (e) {
+      if (e.key === "Enter") {
+        $("unlockbtn").onclick();
+      }
+    };
+
+    // The icon of the page is the logo, on a light tile so that it can be seen on any tab
+    (function () {
+      var svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='-37.5 -15.75 360 360'>" +
+        "<rect x='-37.5' y='-15.75' width='360' height='360' rx='72' fill='#f3f3ef'/>" +
+        $("logo").innerHTML + "</svg>";
+      document.querySelector("link[rel=icon]").href = "data:image/svg+xml," + encodeURIComponent(svg);
+    })();
+
+    // The drawing of the pedal, with the labels that the program holds in its docstring
+    var NS = "http://www.w3.org/2000/svg";
+    var SPOT = {
+      p0: [283.5, 426.3], p1: [396.9, 528.4], p2: [510.2, 426.3], led: [396.9, 426.3],
+      s0: [283.5, 528.4], s1: [510.2, 528.4], b0: [283.5, 727.4], b1: [510.2, 727.4],
+    };
+
+    function node(parent, tag, cls, attrs, text) {
+      var element = document.createElementNS(NS, tag);
+      if (cls) {
+        element.setAttribute("class", cls);
+      }
+      for (var key in attrs) {
+        element.setAttribute(key, attrs[key]);
+      }
+      if (text !== undefined) {
+        element.textContent = text;
+      }
+      parent.appendChild(element);
+      return element;
+    }
+
+    function polar(c, r, degrees) {
+      var a = (degrees - 90) * Math.PI / 180;
+      return [c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)];
+    }
+
+    // The labels that are known, then the ones of a pedal that isn't labelled
+    function labels(known, count, fallback) {
+      var list = (known || []).slice(0, count);
+      return list.concat(fallback.slice(list.length));
+    }
+
+    function words(parent, c, text, y, cls) {
+      node(parent, "text", cls, {x: c[0], y: y}, text);
+    }
+
+    function knob(parent, c, steps) {
+      var from = polar(c, 42, -150);
+      var to = polar(c, 42, 150);
+      node(parent, "path", "ring", {d: "M" + from + "A42,42 0 1 1 " + to});
+      for (var i = 0; i < steps; i++) {
+        var a = -150 + 300 * i / (steps - 1);
+        var p = polar(c, 50, a);
+        var q = polar(c, 56, a);
+        node(parent, "line", "tick", {x1: p[0], y1: p[1], x2: q[0], y2: q[1]});
+      }
+      var tip = polar(c, 22, -60);
+      node(parent, "circle", "cap", {cx: c[0], cy: c[1], r: 28});
+      node(parent, "line", "pin", {x1: c[0], y1: c[1], x2: tip[0], y2: tip[1]});
+    }
+
+    function toggle(parent, c, off, on) {
+      node(parent, "circle", "cap", {cx: c[0], cy: c[1], r: 11});
+      node(parent, "line", "pin", {x1: c[0], y1: c[1], x2: c[0] - 9, y2: c[1] - 16});
+      node(parent, "text", "t e", {x: c[0] - 20, y: c[1] + 4}, off);
+      node(parent, "text", "t s", {x: c[0] + 20, y: c[1] + 4}, on);
+    }
+
+    function footswitch(parent, c) {
+      node(parent, "circle", "cap", {cx: c[0], cy: c[1], r: 30});
+      node(parent, "circle", "ring", {cx: c[0], cy: c[1], r: 20, "stroke-width": 2});
+    }
+
+    function drawPedal(file, info) {
+      var svg = $("pedal");
+      var title = (info.title || file.replace(/\.py$/, "")).toUpperCase();
+      var knobs = labels(info.knobs, 3, ["POT0", "POT1", "POT2"]);
+      var left = labels(info.left_switch, 3, ["SW0", "OFF", "ON"]);
+      var right = labels(info.right_switch, 3, ["SW1", "OFF", "ON"]);
+      var feet = labels(info.footswitches, 2, ["BTN0", "BTN1"]);
+      var modes = info.modes;
+      var steps = info.knob_steps >= 2 ? info.knob_steps : 0;
+
+      svg.textContent = "";
+      svg.setAttribute("aria-label", "The controls of " + title);
+      node(svg, "rect", "body", {x: 226, y: 342, width: 342, height: 438, rx: 18});
+      node(svg, "text", "i", {x: 397, y: 384, "font-size": 16}, "μChameleon");
+
+      knob(svg, SPOT.p0, 0);
+      knob(svg, SPOT.p2, 0);
+      knob(svg, SPOT.p1, steps);
+      node(svg, "circle", "led", {cx: SPOT.led[0], cy: SPOT.led[1], r: 9});
+      words(svg, SPOT.p0, knobs[0], 482);
+      words(svg, SPOT.p2, knobs[2], 482);
+      words(svg, SPOT.p1, knobs[1], steps ? 594 : 584);
+
+      if (modes) {
+        // Four rows for the positions of the two switches, which have no labels of their own
+        toggle(svg, SPOT.s0, "0", "1");
+        toggle(svg, SPOT.s1, "0", "1");
+        modes = labels(modes, 4, ["", "", "", ""]);
+        for (var row = 0; row < 4; row++) {
+          var y = 600 + row * 15;
+          [[337, 15], [352, 15], [367, 90]].forEach(function (cell) {
+            node(svg, "rect", "grid", {x: cell[0], y: y, width: cell[1], height: 15});
+          });
+          node(svg, "text", "t", {x: 344.5, y: y + 11}, row >> 1);
+          node(svg, "text", "t", {x: 359.5, y: y + 11}, row & 1);
+          node(svg, "text", "t s", {x: 371, y: y + 11}, modes[row]);
+        }
+        node(svg, "text", "i", {x: 397, y: 690, "font-size": 22}, title);
+      } else {
+        toggle(svg, SPOT.s0, left[1], left[2]);
+        toggle(svg, SPOT.s1, right[1], right[2]);
+        words(svg, SPOT.s0, left[0], 584);
+        words(svg, SPOT.s1, right[0], 584);
+        node(svg, "text", "i", {x: 397, y: 650, "font-size": 26}, title);
+      }
+
+      footswitch(svg, SPOT.b0);
+      footswitch(svg, SPOT.b1);
+      words(svg, SPOT.b0, feet[0], 665);
+      words(svg, SPOT.b1, feet[1], 665);
+    }
+
+    function describe(file) {
+      var info = (S.programs || {})[file] || {};
+      $("pdesc").textContent = info.description || "";
+      drawPedal(file, info);
+    }
+
+    // Settings
+    var dirty = {};
+    var timer = null;
+    var GAINS = [["in", "INPUT_GAIN", "inv"], ["out", "OUTPUT_GAIN", "outv"]];
+
+    function option(select, value, text) {
+      var element = document.createElement("option");
+      element.value = value;
+      element.textContent = text;
+      select.appendChild(element);
+    }
+
+    function load(data) {
+      S.schema = data.schema;
+      S.values = data.values;
+      S.remote = data.remote;
+      S.programs = data.programs || {};
+      var values = data.values;
+      var schema = data.schema;
+
+      $("program").textContent = "";
+      schema.PROGRAM.choices.forEach(function (program) {
+        var info = S.programs[program] || {};
+        option($("program"), program, info.title || program.replace(/\.py$/, ""));
+      });
+      $("program").value = values.PROGRAM;
+      describe(values.PROGRAM);
+
+      GAINS.forEach(function (gain) {
+        var element = $(gain[0]);
+        var spec = schema[gain[1]];
+        element.min = spec.min;
+        element.max = spec.max;
+        element.step = spec.step;
+        element.value = values[gain[1]];
+        $(gain[2]).textContent = values[gain[1]] + " dB";
+      });
+
+      $("rate").textContent = "";
+      schema.SAMPLE_RATE.choices.forEach(function (rate) {
+        option($("rate"), rate, rate + " Hz");
+      });
+      $("rate").value = values.SAMPLE_RATE;
+      $("mono").checked = values.MONO;
+      $("usb").checked = values.USB_AUDIO;
+
+      dirty = {};
+      $("restartnote").hidden = true;
+      $("gerr").textContent = "";
+    }
+
+    async function openSettings() {
+      var r = await authed("GET", "/api/settings");
+      if (r.status !== 200) {
+        show("unlock");
+        return;
+      }
+      load(r.data);
+      show("settings");
+    }
+
+    function put(values, persist) {
+      return authed("PUT", "/api/settings", {values: values, persist: persist});
+    }
+
+    // The gains are heard while the slider moves, and saved when it is let go
+    GAINS.forEach(function (gain) {
+      var element = $(gain[0]);
+
+      element.oninput = function () {
+        $(gain[2]).textContent = element.value + " dB";
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+          var values = {};
+          values[gain[1]] = Number(element.value);
+          put(values, false);
+        }, 100);
+      };
+
+      element.onchange = async function () {
+        clearTimeout(timer);
+        var values = {};
+        values[gain[1]] = Number(element.value);
+        var r = await put(values, true);
+        $("gerr").textContent = r.status === 200 ? "" : failure(r);
+      };
+    });
+
+    $("program").onchange = async function () {
+      describe($("program").value);
+      var r = await put({PROGRAM: $("program").value}, true);
+      if (r.status !== 200) {
+        $("gerr").textContent = failure(r);
+        $("program").value = S.values.PROGRAM;
+        describe(S.values.PROGRAM);
+        return;
+      }
+      waitForPedal("Loading the program…");
+    };
+
+    function restartNeeded() {
+      $("restartnote").hidden = false;
+    }
+
+    $("rate").onchange = function () {
+      dirty.SAMPLE_RATE = Number($("rate").value);
+      restartNeeded();
+    };
+
+    $("mono").onchange = function () {
+      dirty.MONO = $("mono").checked;
+      restartNeeded();
+    };
+
+    $("usb").onchange = function () {
+      dirty.USB_AUDIO = $("usb").checked;
+      restartNeeded();
+    };
+
+    $("restartbtn").onclick = async function () {
+      if (Object.keys(dirty).length) {
+        var r = await put(dirty, true);
+        if (r.status !== 200) {
+          $("gerr").textContent = failure(r);
+          return;
+        }
+      }
+      await authed("POST", "/api/restart");
+      waitForPedal("Restarting the pedal…");
+    };
+
+    // Remote access
+    $("rmode").onchange = function () {
+      wifiMode("rwifi", $("rmode").value === "wifi");
+    };
+
+    $("remotebtn").onclick = function () {
+      var remote = S.remote;
+      $("rmode").value = remote.mode;
+      wifiMode("rwifi", remote.mode === "wifi");
+      $("rwssid").value = remote.wifi_ssid;
+      $("rssid").value = remote.ap_ssid;
+      ["rwpw", "rapw", "rpw", "rpw2"].forEach(function (id) {
+        $(id).value = "";
+      });
+      $("rerr").textContent = "";
+      show("remote");
+    };
+
+    $("backbtn").onclick = function () {
+      show("settings");
+    };
+
+    $("rsavebtn").onclick = async function () {
+      var err = $("rerr");
+      err.textContent = "";
+      if ($("rpw").value !== $("rpw2").value) {
+        err.textContent = "The passwords aren't the same.";
+        return;
+      }
+
+      // The label of each password is what hides it, and an empty one keeps what the pedal has
+      var fields = {
+        password: ["pedal", $("rpw").value],
+        ap_password: ["ap", $("rapw").value],
+      };
+      var wifi = $("rmode").value === "wifi";
+      if (wifi) {
+        fields.wifi_password = ["wifi", $("rwpw").value];
+      }
+
+      // Built for each attempt, as the passwords are hidden with the counter of the request
+      var r = await authed("PUT", "/api/remote", function (counter) {
+        var body = {mode: $("rmode").value, ap_ssid: $("rssid").value};
+        if (wifi) {
+          body.wifi_ssid = $("rwssid").value;
+        }
+        Object.keys(fields).forEach(function (name) {
+          var label = fields[name][0];
+          var value = fields[name][1];
+          if (value) {
+            body[name] = hex(mask(label, enc.encode(value), counter));
+          }
+        });
+        return body;
+      });
+      if (r.status !== 200) {
+        err.textContent = failure(r);
+        return;
+      }
+      $("loadtext").textContent = "Saved. The pedal is restarting. Join " + $("rssid").value + " again and reload this page.";
+      show("loading");
+    };
+
+    // Start
+    (async function () {
+      try {
+        var info = await hello();
+        if (info.setup) {
+          $("sssid").value = "uChameleon_" + info.id;
+          var r = await send("GET", "/api/setup");
+          if (r.data.status === "pending") {
+            watchSetup();
+          } else {
+            show("setup");
+          }
+        } else {
+          show("unlock");
+        }
+      } catch (e) {
+        $("loadtext").textContent = "Couldn't reach the pedal. Join its network and reload this page.";
+      }
+    })();
+  </script>
+</body>
+</html>

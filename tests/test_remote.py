@@ -1,0 +1,669 @@
+# SPDX-FileCopyrightText: 2026 Cooper Dalrymple (@relic-se)
+#
+# SPDX-License-Identifier: GPLv3
+
+"""Tests of the remote control that run on a computer: how the pedal proves who is asking, the
+setup that the footswitch confirms, and what the requests do. Nothing here needs a network."""
+
+import binascii
+import hashlib
+import hmac
+import json
+
+import pytest
+
+import programs
+import remote
+from remote import Api, Auth, Remote
+
+UID = bytes.fromhex("e66130c1f3a53f2a")  # the last 4 hex digits are 3F2A
+PASSWORD = "correct horse"
+NETWORK = "pedal network 1"
+
+
+class Clock:
+    def __init__(self):
+        self.ms = 1_000
+
+    def __call__(self):
+        return self.ms
+
+    def advance(self, seconds):
+        self.ms += int(seconds * 1000)
+
+
+class Button:
+    pressed = False
+
+
+class Device:
+    def __init__(self):
+        self.base_input_gain = 8.0
+        self.output_gain = 3
+        self.left_button = Button()
+        self.held = None
+        self.hold_calls = []
+
+    def hold_leds(self, value):
+        self.held = value
+        self.hold_calls.append(value)
+
+
+class Programs:
+    def __init__(self):
+        self.loaded = []
+
+    def get_all(self):
+        return ("chorus.py", "distortion.py", "echo.py")
+
+    def get_current(self):
+        return "distortion.py"
+
+    def get_info(self, program):
+        return {"chorus.py": {"title": "Chorus", "knobs": ["MIX", "RATE", "DEPTH"]}}.get(program, {})
+
+    def load(self, program, save=True):
+        self.loaded.append((program, save))
+
+
+class Pedal:
+    """An Api with the settings file, the clock and the restart replaced by something to look at."""
+
+    def __init__(self, configured=True, storage_error=False):
+        self.clock = Clock()
+        self.device = Device()
+        self.programs = Programs()
+        self.file = {"SAMPLE_RATE": 44100, "MONO": True, "USB_AUDIO": True}
+        if configured:
+            self.file.update(REMOTE_PASSWORD=PASSWORD, REMOTE_AP_PASSWORD=NETWORK, REMOTE_AP_SSID="Mine")
+        self.saves = []
+        self.resets = 0
+        self.storage_error = storage_error
+        self.api = Api(
+            self.device,
+            self.programs,
+            reset=self.reset,
+            now=self.clock,
+            random=self.random,
+            uid=UID,
+            get=self.get,
+            save=self.save,
+        )
+
+    def random(self, size):
+        """A different nonce each time."""
+        self.nonces = getattr(self, "nonces", 0) + 1
+        return bytes([self.nonces]) * size
+
+    def get(self, key, default=None):
+        return self.file.get(key, default)
+
+    def save(self, values):
+        if self.storage_error:
+            raise OSError("read-only")
+        self.saves.append(values)
+        for key, value in values.items():
+            if value is None:
+                self.file.pop(key, None)
+            else:
+                self.file[key] = value
+
+    def reset(self):
+        self.resets += 1
+
+    def finish(self):
+        """Lets the time pass that the pedal waits before it reloads or restarts."""
+        self.clock.advance(3)
+        self.api.run_due()
+
+
+class Client:
+    """The page: it knows the password and signs what it asks."""
+
+    def __init__(self, pedal, password=PASSWORD):
+        self.pedal = pedal
+        self.password = password
+        self.counter = 0
+        self.key = None
+
+    def hello(self):
+        status, data = self.pedal.api.handle("GET", "/api/hello")
+        assert status == 200
+        self.counter = 0
+        self.key = hmac.new(self.password.encode(), bytes.fromhex(data["nonce"]), hashlib.sha256).digest()
+        return data
+
+    def request(self, method, path, body=None, counter=None, signature=None, tamper=b""):
+        raw = b"" if body is None else json.dumps(body).encode()
+        if counter is None:
+            self.counter += 1
+            counter = self.counter
+        if signature is None:
+            message = "{}\n{}\n{}\n".format(counter, method, path).encode() + raw
+            signature = hmac.new(self.key, message, hashlib.sha256).hexdigest()
+        return self.pedal.api.handle(method, path, str(counter), signature, raw + tamper)
+
+    def mask(self, label, text, counter):
+        stream = b""
+        block = 0
+        while len(stream) < len(text.encode()):
+            stream += hmac.new(self.key, "mask|{}|{}|{}".format(label, counter, block).encode(), hashlib.sha256).digest()
+            block += 1
+        return bytes(a ^ b for a, b in zip(text.encode(), stream)).hex()
+
+
+@pytest.fixture
+def pedal():
+    return Pedal()
+
+
+@pytest.fixture
+def client(pedal):
+    client = Client(pedal)
+    client.hello()
+    return client
+
+
+# Names
+
+def test_the_default_network_is_named_after_the_id_of_the_board():
+    assert remote.device_id(UID) == "3F2A"
+    assert remote.default_ssid(UID) == "uChameleon_3F2A"
+    assert remote.default_password(UID) == "uchameleon_3F2A"
+    assert 8 <= len(remote.default_password(UID)) <= 63  # what wpa2 accepts
+
+
+# Proof of the password
+
+@pytest.mark.parametrize("key_size", [0, 1, 32, 64, 65, 200])
+@pytest.mark.parametrize("message_size", [0, 1, 55, 56, 64, 1000])
+def test_hmac_is_the_standard_one(key_size, message_size):
+    key = bytes(range(key_size % 256)) if key_size < 256 else b""
+    key = (key * 4)[:key_size]
+    message = bytes(i % 251 for i in range(message_size))
+    assert remote.hmac_sha256(key, message) == hmac.new(key, message, hashlib.sha256).digest()
+
+
+def test_hmac_only_needs_what_the_hashlib_of_circuitpython_has(monkeypatch):
+    # CircuitPython's hashlib has new() and nothing else: no sha256(), no algorithms_available
+    class CircuitPythonHashlib:
+        new = staticmethod(hashlib.new)
+
+    monkeypatch.setattr(remote, "hashlib", CircuitPythonHashlib)
+    assert remote.hmac_sha256(b"key", b"message") == hmac.new(b"key", b"message", hashlib.sha256).digest()
+
+
+def test_a_signed_request_is_accepted_and_the_counter_moves_on(pedal, client):
+    status, data = client.request("GET", "/api/settings")
+    assert status == 200
+    status, data = client.request("GET", "/api/settings")
+    assert status == 200
+
+
+def test_a_request_that_is_sent_again_is_refused(pedal, client):
+    assert client.request("GET", "/api/settings")[0] == 200
+    replay = client.request("GET", "/api/settings", counter=client.counter, signature=None)
+    assert replay[0] == 401
+    assert replay[1]["error"] == "denied"
+
+
+def test_a_request_that_was_changed_is_refused(pedal, client):
+    status, data = client.request("PUT", "/api/settings", {"values": {"MONO": False}}, tamper=b" ")
+    assert status == 401
+    assert pedal.saves == []
+
+
+def test_a_request_to_another_path_than_the_signed_one_is_refused(pedal, client):
+    counter = client.counter + 1
+    message = "{}\nGET\n/api/settings\n".format(counter).encode()
+    signature = hmac.new(client.key, message, hashlib.sha256).hexdigest()
+    assert pedal.api.handle("POST", "/api/restart", str(counter), signature, b"")[0] == 401
+    assert pedal.resets == 0
+
+
+def test_a_request_without_a_session_asks_for_a_new_one(pedal):
+    client = Client(pedal)
+    client.key = b"unknown"
+    status, data = client.request("GET", "/api/settings")
+    assert (status, data["error"]) == (401, "no-session")
+
+
+def test_a_new_hello_ends_the_session_before_it(pedal, client):
+    assert client.request("GET", "/api/settings")[0] == 200
+    newer = Client(pedal)
+    newer.hello()
+    assert client.request("GET", "/api/settings")[0] == 401  # the key of its nonce is gone
+    assert newer.request("GET", "/api/settings")[0] == 200
+
+
+def test_a_wrong_password_is_refused_and_the_pedal_stops_listening_after_five(pedal):
+    liar = Client(pedal, "not the password")
+    liar.hello()
+    results = [liar.request("GET", "/api/settings") for _ in range(remote.MAX_FAILURES)]
+    assert [status for status, _ in results[:-1]] == [401] * (remote.MAX_FAILURES - 1)
+    assert results[-1][0] == 429
+    assert results[-1][1]["retry"] == remote.LOCKOUT
+
+    # Even the right password has to wait
+    right = Client(pedal)
+    right.hello()
+    assert right.request("GET", "/api/settings")[0] == 429
+
+    pedal.clock.advance(remote.LOCKOUT + 1)
+    right.hello()
+    assert right.request("GET", "/api/settings")[0] == 200
+
+
+def test_a_good_request_clears_the_wrong_ones(pedal, client):
+    liar = Client(pedal, "not the password")
+    for _ in range(remote.MAX_FAILURES - 1):
+        liar.hello()
+        assert liar.request("GET", "/api/settings")[0] == 401
+        client.hello()
+        assert client.request("GET", "/api/settings")[0] == 200
+    # Four were wrong and none locked it, because each good one started the count again
+    assert pedal.api.auth.locked_for() == 0
+
+
+def test_asking_for_a_new_nonce_does_not_reset_the_wrong_tries(pedal):
+    liar = Client(pedal, "not the password")
+    for _ in range(remote.MAX_FAILURES - 1):
+        liar.hello()
+        assert liar.request("GET", "/api/settings")[0] == 401
+    liar.hello()
+    assert liar.request("GET", "/api/settings")[0] == 429
+
+
+def test_a_malformed_signature_counts_as_wrong(pedal, client):
+    assert client.request("GET", "/api/settings", signature="zz")[0] == 401
+    assert pedal.api.handle("GET", "/api/settings", "abc", "00")[0] == 401
+
+
+def test_masked_data_is_shown_again_by_doing_it_twice(pedal, client):
+    client.request("GET", "/api/settings")
+    secret = "a password that is longer than one block of the hash, to use two of them"
+    masked = client.mask("pedal", secret, pedal.api.auth.counter)
+    assert secret.encode().hex() != masked
+    assert pedal.api.auth.mask("pedal", bytes.fromhex(masked)).decode() == secret
+
+
+def test_the_pedal_and_the_page_agree():
+    """The values were made by the javascript of www/index.html, run with node, from this key, the
+    counter 7 and the label "ap". If either side changes, the page can no longer unlock the pedal."""
+    key = bytes.fromhex("85edb195b992f399c1efbb21b95302c154ece9a113c65497347e12f728dc869d")
+    masked = (
+        "99c1fa1fff3934619a25ca2065c0207ca89e2977a65df74ed12c94d6f22cfdc04f2abc109adb8be2e22e2aa0"
+        "17830348c94a2253a0830f8d6dcbd39295d925cbac98a3983d056195"
+    )
+    signature = "eaa6d36a96e2da2b804728a3dffb521597188f0325c78ce8dabcf6f1e195c7f6"
+
+    auth = Auth(lambda: PASSWORD)
+    auth._key = key
+    auth.counter = 7
+    secret = "a password that is longer than one block of the hash, to use two of them"
+    assert auth.mask("ap", bytes.fromhex(masked)).decode() == secret
+
+    body = '{"a":"é"}'.encode()  # the page signs the utf-8 of the body
+    auth.counter = 6
+    assert auth.check("PUT", "/api/remote", body, "7", signature) == remote.OK
+
+
+# Setup
+
+def setup_request(**changes):
+    body = {"password": "a new pedal password", "mode": "ap", "ap_ssid": "My pedal", "ap_password": "a new network password"}
+    body.update(changes)
+    return body
+
+
+def test_a_new_pedal_only_answers_the_setup():
+    pedal = Pedal(configured=False)
+    status, data = pedal.api.handle("GET", "/api/hello")
+    assert data["setup"] is True
+    assert data["id"] == "3F2A"
+    for method, path in (("GET", "/api/settings"), ("PUT", "/api/settings"), ("PUT", "/api/remote"), ("POST", "/api/restart")):
+        assert pedal.api.handle(method, path, "1", "00")[0] == 403
+    assert pedal.api.handle("GET", "/api/setup")[1] == {"status": "idle"}
+
+
+def test_the_setup_is_not_saved_until_the_footswitch_is_pressed():
+    pedal = Pedal(configured=False)
+    status, data = pedal.api.handle("POST", "/api/setup", body=json.dumps(setup_request()).encode())
+    assert (status, data["status"], data["remaining"]) == (200, "pending", remote.SETUP_TIMEOUT)
+    assert pedal.api.pending
+    assert pedal.saves == []
+
+    pedal.clock.advance(10)
+    assert pedal.api.handle("GET", "/api/setup")[1] == {"status": "pending", "remaining": 20}
+
+    pedal.api.confirm()
+    assert pedal.api.handle("GET", "/api/setup")[1] == {"status": "confirmed"}
+    assert pedal.saves == [{
+        "REMOTE_PASSWORD": "a new pedal password",
+        "REMOTE_AP_PASSWORD": "a new network password",
+        "REMOTE_AP_SSID": "My pedal",
+        "CIRCUITPY_WIFI_SSID": None,
+        "CIRCUITPY_WIFI_PASSWORD": None,
+    }]
+    assert pedal.resets == 0  # the page gets to see that it worked first
+    pedal.finish()
+    assert pedal.resets == 1
+    assert pedal.api.is_setup() is False
+
+
+def test_the_setup_runs_out_if_the_footswitch_is_not_pressed():
+    pedal = Pedal(configured=False)
+    pedal.api.handle("POST", "/api/setup", body=json.dumps(setup_request()).encode())
+    pedal.clock.advance(remote.SETUP_TIMEOUT + 1)
+    pedal.api.tick()
+    assert not pedal.api.pending
+    assert pedal.api.handle("GET", "/api/setup")[1] == {"status": "expired"}
+    pedal.api.confirm()  # a press that is too late
+    assert pedal.saves == []
+
+
+def test_the_setup_can_be_cancelled():
+    pedal = Pedal(configured=False)
+    pedal.api.handle("POST", "/api/setup", body=json.dumps(setup_request()).encode())
+    assert pedal.api.handle("DELETE", "/api/setup")[1] == {"status": "idle"}
+    pedal.api.confirm()
+    assert pedal.saves == []
+
+
+def test_the_setup_reports_storage_that_is_in_use_over_usb():
+    pedal = Pedal(configured=False, storage_error=True)
+    pedal.api.handle("POST", "/api/setup", body=json.dumps(setup_request()).encode())
+    pedal.api.confirm()
+    assert pedal.api.handle("GET", "/api/setup")[1] == {"status": "error"}
+    pedal.finish()
+    assert pedal.resets == 0
+
+
+@pytest.mark.parametrize("changes", [
+    {"ap_password": remote.default_password(UID)},  # the default can't be kept
+    {"ap_password": "short"},
+    {"ap_password": "x" * 64},
+    {"ap_password": "pässword that isn't ascii"},
+    {"password": "short"},
+    {"password": 12345678},
+    {"ap_ssid": ""},
+    {"ap_ssid": "x" * 33},
+    {"mode": "wifi"},  # without the name of the wifi
+    {"mode": "bluetooth"},
+])
+def test_a_setup_with_values_that_are_not_allowed_is_refused(changes):
+    pedal = Pedal(configured=False)
+    status, data = pedal.api.handle("POST", "/api/setup", body=json.dumps(setup_request(**changes)).encode())
+    assert status == 400
+    assert data["message"]
+    assert not pedal.api.pending
+
+
+def test_a_setup_without_a_network_password_is_refused():
+    pedal = Pedal(configured=False)
+    body = setup_request()
+    del body["ap_password"]
+    assert pedal.api.handle("POST", "/api/setup", body=json.dumps(body).encode())[0] == 400
+
+
+def test_the_setup_can_join_a_wifi_network():
+    pedal = Pedal(configured=False)
+    body = setup_request(mode="wifi", wifi_ssid="Home", wifi_password="home password")
+    pedal.api.handle("POST", "/api/setup", body=json.dumps(body).encode())
+    pedal.api.confirm()
+    assert pedal.saves[0]["CIRCUITPY_WIFI_SSID"] == "Home"
+    assert pedal.saves[0]["CIRCUITPY_WIFI_PASSWORD"] == "home password"
+    assert pedal.saves[0]["REMOTE_AP_PASSWORD"] == "a new network password"  # for when it can't join
+
+
+def test_the_setup_is_closed_once_the_pedal_has_a_password(pedal):
+    assert pedal.api.handle("GET", "/api/setup")[0] == 403
+    assert pedal.api.handle("POST", "/api/setup", body=json.dumps(setup_request()).encode())[0] == 403
+    assert pedal.saves == []
+
+
+def test_the_setup_that_worked_can_not_be_changed_before_the_restart():
+    pedal = Pedal(configured=False)
+    pedal.api.handle("POST", "/api/setup", body=json.dumps(setup_request()).encode())
+    pedal.api.confirm()
+    assert pedal.api.handle("GET", "/api/setup")[1] == {"status": "confirmed"}
+    saves = len(pedal.saves)
+    assert pedal.api.handle("POST", "/api/setup", body=json.dumps(setup_request(password="taken over")).encode())[0] == 403
+    assert pedal.api.handle("DELETE", "/api/setup")[0] == 403
+    assert len(pedal.saves) == saves
+    assert pedal.file["REMOTE_PASSWORD"] == "a new pedal password"
+
+
+def test_the_setup_is_not_json(pedal):
+    pedal = Pedal(configured=False)
+    assert pedal.api.handle("POST", "/api/setup", body=b"not json")[0] == 400
+    assert pedal.api.handle("POST", "/api/setup", body=b"[1]")[0] == 400
+
+
+# The settings
+
+def test_the_settings_do_not_contain_a_password(pedal, client):
+    pedal.file["CIRCUITPY_WIFI_SSID"] = "Home"
+    pedal.file["CIRCUITPY_WIFI_PASSWORD"] = "wifi secret"
+    status, data = client.request("GET", "/api/settings")
+    assert status == 200
+    text = json.dumps(data)
+    for secret in (PASSWORD, NETWORK, "wifi secret"):
+        assert secret not in text
+    assert data["remote"] == {"mode": "wifi", "ap_ssid": "Mine", "wifi_ssid": "Home"}
+
+
+def test_the_settings_describe_each_program(client):
+    status, data = client.request("GET", "/api/settings")
+    assert status == 200
+    assert data["programs"] == {
+        "chorus.py": {"title": "Chorus", "knobs": ["MIX", "RATE", "DEPTH"]},
+        "distortion.py": {},
+        "echo.py": {},
+    }
+
+
+def test_the_settings_are_what_the_pedal_does(pedal, client):
+    pedal.device.base_input_gain = 12.5  # changed without saving
+    status, data = client.request("GET", "/api/settings")
+    assert data["values"] == {
+        "PROGRAM": "distortion.py",
+        "INPUT_GAIN": 12.5,
+        "OUTPUT_GAIN": 3,
+        "SAMPLE_RATE": 44100,
+        "MONO": True,
+        "USB_AUDIO": True,
+    }
+    assert data["schema"]["PROGRAM"]["choices"] == ["chorus.py", "distortion.py", "echo.py"]
+
+
+def test_the_gains_are_heard_before_they_are_saved(pedal, client):
+    status, data = client.request("PUT", "/api/settings", {"values": {"INPUT_GAIN": 20, "OUTPUT_GAIN": 10}, "persist": False})
+    assert (status, data) == (200, {"saved": False, "restart": []})
+    assert (pedal.device.base_input_gain, pedal.device.output_gain) == (20.0, 10)
+    assert pedal.saves == []
+
+    status, data = client.request("PUT", "/api/settings", {"values": {"INPUT_GAIN": 20, "OUTPUT_GAIN": 10}})
+    assert (status, data) == (200, {"saved": True, "restart": []})
+    assert pedal.saves == [{"INPUT_GAIN": 20.0, "OUTPUT_GAIN": 10}]
+
+
+def test_settings_that_need_a_restart_say_so(pedal, client):
+    status, data = client.request("PUT", "/api/settings", {"values": {"SAMPLE_RATE": 48000, "MONO": True}})
+    assert (status, data) == (200, {"saved": True, "restart": ["SAMPLE_RATE"]})  # MONO is the same
+    assert pedal.saves == [{"SAMPLE_RATE": 48000}]
+    assert pedal.resets == 0
+    status, data = client.request("POST", "/api/restart")
+    assert (status, data) == (200, {"restart": True})
+    pedal.finish()
+    assert pedal.resets == 1
+
+
+def test_a_program_is_loaded_after_the_response(pedal, client):
+    status, data = client.request("PUT", "/api/settings", {"values": {"PROGRAM": "echo.py"}})
+    assert status == 200
+    assert pedal.saves == [{"PROGRAM": "echo.py"}]
+    assert pedal.programs.loaded == []
+    pedal.finish()
+    assert pedal.programs.loaded == [("echo.py", False)]  # already saved
+
+
+def test_the_program_that_is_running_is_not_loaded_again(pedal, client):
+    client.request("PUT", "/api/settings", {"values": {"PROGRAM": "distortion.py"}})
+    pedal.finish()
+    assert pedal.programs.loaded == []
+
+
+@pytest.mark.parametrize("values", [
+    {"PROGRAM": "boot.py"},
+    {"INPUT_GAIN": 100},
+    {"OUTPUT_GAIN": "loud"},
+    {"REMOTE_PASSWORD": "changed"},  # only the remote access screen changes that
+    {"CIRCUITPY_WEB_API_PASSWORD": "open"},
+    {},
+])
+def test_settings_that_are_not_allowed_are_refused(pedal, client, values):
+    status, data = client.request("PUT", "/api/settings", {"values": values})
+    assert status == 400
+    assert pedal.saves == []
+    assert pedal.device.base_input_gain == 8.0
+
+
+def test_storage_that_is_in_use_over_usb_is_reported(client):
+    client.pedal.storage_error = True
+    status, data = client.request("PUT", "/api/settings", {"values": {"MONO": False}})
+    assert (status, data["error"]) == (409, "storage")
+
+
+def test_unknown_requests_are_not_found(client):
+    assert client.request("GET", "/api/remote")[0] == 404
+    assert client.request("GET", "/etc/passwd")[0] == 404
+
+
+# The remote access settings
+
+def test_a_new_pedal_password_is_sent_hidden_and_saved(pedal, client):
+    client.request("GET", "/api/settings")
+    counter = client.counter + 1
+    body = {
+        "mode": "ap",
+        "ap_ssid": "Renamed",
+        "password": client.mask("pedal", "another pedal password", counter),
+        "ap_password": client.mask("ap", "another network", counter),
+    }
+    status, data = client.request("PUT", "/api/remote", body)
+    assert (status, data) == (200, {"restart": True})
+    assert pedal.saves == [{
+        "REMOTE_PASSWORD": "another pedal password",
+        "REMOTE_AP_PASSWORD": "another network",
+        "REMOTE_AP_SSID": "Renamed",
+        "CIRCUITPY_WIFI_SSID": None,
+        "CIRCUITPY_WIFI_PASSWORD": None,
+    }]
+    assert pedal.resets == 0
+    pedal.finish()
+    assert pedal.resets == 1
+
+
+def test_a_password_that_was_not_hidden_is_not_accepted_as_one(pedal, client):
+    status, data = client.request("PUT", "/api/remote", {"password": "plain text password"})
+    assert status == 400
+    assert pedal.saves == []
+
+
+def test_a_network_password_can_not_be_the_default_later_either(pedal, client):
+    counter = client.counter + 1
+    body = {"ap_password": client.mask("ap", remote.default_password(UID), counter)}
+    assert client.request("PUT", "/api/remote", body)[0] == 400
+
+
+def test_joining_a_wifi_network_later(pedal, client):
+    counter = client.counter + 1
+    body = {"mode": "wifi", "wifi_ssid": "Home", "wifi_password": client.mask("wifi", "home password", counter)}
+    status, data = client.request("PUT", "/api/remote", body)
+    assert status == 200
+    assert pedal.saves == [{"CIRCUITPY_WIFI_SSID": "Home", "CIRCUITPY_WIFI_PASSWORD": "home password"}]
+
+
+# The footswitch, which Remote.update looks at
+
+def test_both_leds_blink_until_the_footswitch_confirms_the_setup():
+    pedal = Pedal(configured=False)
+    unit = Remote(pedal.device, pedal.programs, UID, pedal.api)
+    unit.update()
+    assert pedal.device.hold_calls == []
+
+    pedal.api.handle("POST", "/api/setup", body=json.dumps(setup_request()).encode())
+    unit.update()
+    pedal.clock.advance(0.3)
+    unit.update()
+    assert pedal.device.hold_calls == [True, False]  # blinking
+    assert pedal.saves == []
+
+    pedal.device.left_button.pressed = True
+    unit.update()
+    assert pedal.api.handle("GET", "/api/setup")[1] == {"status": "confirmed"}
+
+    pedal.device.left_button.pressed = False
+    unit.update()
+    assert pedal.device.held is None  # given back to the program
+    pedal.clock.advance(3)
+    unit.update()
+    assert pedal.resets == 1
+
+
+def test_the_footswitch_does_nothing_without_a_setup_to_confirm(pedal):
+    unit = Remote(pedal.device, pedal.programs, UID, pedal.api)
+    pedal.device.left_button.pressed = True
+    unit.update()
+    assert pedal.saves == []
+    assert pedal.device.hold_calls == []
+
+
+def test_the_leds_go_back_to_the_program_when_the_setup_runs_out():
+    pedal = Pedal(configured=False)
+    unit = Remote(pedal.device, pedal.programs, UID, pedal.api)
+    pedal.api.handle("POST", "/api/setup", body=json.dumps(setup_request()).encode())
+    unit.update()
+    pedal.clock.advance(remote.SETUP_TIMEOUT + 1)
+    unit.update()
+    assert pedal.device.held is None
+
+
+# The program that has the remote control
+
+@pytest.fixture
+def fresh_programs(monkeypatch):
+    monkeypatch.setattr(programs, "_remote", None)
+
+
+def test_a_pedal_without_wifi_has_no_remote_control(fresh_programs):
+    programs._update_remote(Device())
+    assert programs._remote is False
+
+
+def test_a_failure_of_the_remote_control_does_not_stop_the_program(fresh_programs, monkeypatch):
+    class Broken:
+        def update(self):
+            raise RuntimeError("the radio went away")
+
+    device = Device()
+    monkeypatch.setattr(remote, "start", lambda device, module: Broken())
+    programs._update_remote(device)  # starts
+    programs._update_remote(device)  # fails, and does not raise
+    assert programs._remote is False
+    assert device.held is None
+    programs._update_remote(device)  # and is left alone from then on
+
+
+def test_a_pedal_that_is_remote_controlled_updates_it_every_time(fresh_programs, monkeypatch):
+    updates = []
+
+    class Working:
+        def update(self):
+            updates.append(1)
+
+    monkeypatch.setattr(remote, "start", lambda device, module: Working())
+    for _ in range(3):
+        programs._update_remote(Device())
+    assert len(updates) == 3

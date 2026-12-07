@@ -2,6 +2,15 @@
 #
 # SPDX-License-Identifier: GPLv3
 
+"""Distortion
+
+Clip, overdrive, waveshape or lo-fi distortion with a boost and a noise gate.
+
+knobs: TONE, LEVEL, DRIVE
+modes: CLIP, OVERDRIVE, WAVESHAPE, LOFI
+footswitches: BOOST, BYPASS
+"""
+
 from audiofilters import Distortion, Filter, DistortionMode
 import synthio
 

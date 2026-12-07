@@ -2,6 +2,16 @@
 #
 # SPDX-License-Identifier: GPLv3
 
+"""Vibrato
+
+Vibrato with five waveforms.
+
+knobs: RATE, WAVE, DEPTH
+knob steps: 5
+modes: SPEED x2, SPEED x4, SPEED /2, SPEED /4
+footswitches: MOD, BYPASS
+"""
+
 from audiodelays import PitchShift
 import synthio
 import ulab.numpy as np
