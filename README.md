@@ -14,7 +14,7 @@ To use it, flash the board with the `raspberry_pi_pico2_w` build of CircuitPytho
 ### First connection
 
 1. Join the network `uChameleon_XXXX` with the password `uchameleon_XXXX`. XXXX is the last four characters of the id of your board, so each pedal has its own.
-2. Open http://uchameleon.local or http://uchameleon.internal in a browser. The pedal answers for those two names on its own network, and for no other name, so nothing else changes while you are on it. The address of the pedal, http://192.168.4.1, works too.
+2. The page of the pedal opens by itself as the sign-in page of the network, as it does for the wifi of a hotel. If it doesn't, open http://uchameleon.local or http://uchameleon.internal. The pedal answers for those two names and for the connectivity checks of phones and computers, and for no other name. The address of the pedal, http://192.168.4.1, works too.
 3. Choose a pedal password and a new network password. The default network password can't be kept. You can also have the pedal join your wifi network instead of making its own.
 4. When both LEDs of the pedal blink, press the left footswitch within 30 seconds. This shows that you have the pedal in your hands, and it is why the pedal can't be taken over by someone in range who knows the default password.
 5. The pedal restarts. Join the network again with the new password, open the page and unlock it with the pedal password.

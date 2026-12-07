@@ -741,13 +741,19 @@ def test_the_names_of_the_pedal_are_answered_with_its_address(name):
 
 
 @pytest.mark.parametrize("name", [
-    "example.com", "connectivitycheck.gstatic.com", "captive.apple.com", "uchameleon.com", "uchameleon",
+    "example.com", "www.google.com", "uchameleon.com", "uchameleon",
     "www.uchameleon.local", "x.uchameleon.internal", "local", "uchameleon.local.example.com",
 ])
 def test_no_other_name_is_answered_with_an_address(name):
     reply = remote.dns_answer(dns_query(name), IP)
     assert reply[2:4] == b"\x81\x83"  # no such name
     assert reply[6:8] == b"\x00\x00" and IP not in reply
+
+
+@pytest.mark.parametrize("name", remote.PORTAL_NAMES)
+def test_the_connectivity_checks_of_phones_are_answered_so_the_sign_in_page_opens(name):
+    reply = remote.dns_answer(dns_query(name), IP)
+    assert reply[2:4] == bytes([0x81, 0x80]) and reply.endswith(IP)
 
 
 def test_a_name_of_the_pedal_that_is_asked_for_as_ipv6_gets_an_empty_answer():

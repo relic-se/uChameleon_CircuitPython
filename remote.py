@@ -521,8 +521,32 @@ class Api:
 
 NAMES = ("uchameleon.local", "uchameleon.internal")
 
+# A phone or computer that joins the network asks for one of these addresses to find out if it has
+# internet. They are answered, and the requests sent to the page, so that the page opens by itself as
+# the sign-in page of the network. Any other name still gets "no such name".
 
-def dns_answer(query: bytes, ip: bytes, names: tuple = NAMES) -> bytes|None:
+PORTAL_NAMES = (
+    "connectivitycheck.gstatic.com", "connectivitycheck.android.com", "clients3.google.com",  # Android
+    "captive.apple.com",  # Apple
+    "www.msftconnecttest.com", "dns.msftncsi.com", "www.msftncsi.com",  # Windows
+    "detectportal.firefox.com",  # Firefox
+)
+
+PORTAL_PATHS = (
+    "/generate_204",
+    "/gen_204",
+    "/hotspot-detect.html",
+    "/library/test/success.html",
+    "/connecttest.txt",
+    "/ncsi.txt",
+    "/redirect",
+    "/canonical.html",
+    "/success.txt",
+    "/check_network_status.txt",
+)
+
+
+def dns_answer(query: bytes, ip: bytes, names: tuple = NAMES + PORTAL_NAMES) -> bytes|None:
     """The answer to a DNS question: the address of the pedal if the name is one of names, and "no such
     name" for any other. Returns None for something that isn't a question. A name of the pedal that is
     asked for as something else than an address (IPv6) gets an empty answer."""
@@ -592,7 +616,7 @@ class Remote:
         isn't possible."""
         import socketpool
         import wifi
-        from adafruit_httpserver import Server, Request, Response, JSONResponse, FileResponse
+        from adafruit_httpserver import Server, Request, Response, JSONResponse, FileResponse, Redirect
 
         host = self._connect(wifi)
         if host is None:
@@ -636,7 +660,13 @@ class Remote:
             return FileResponse(request, "index.html", "/www", headers={"Cache-Control": "no-store"})
 
         if self._ap:
-            # uchameleon.local and uchameleon.internal are the pedal on its own network
+            # uchameleon.local and uchameleon.internal are the pedal on its own network, and joining it
+            # opens the page as the sign-in page
+            def portal(request: Request) -> Response:
+                return Redirect(request, "http://" + host + "/")
+
+            for path in PORTAL_PATHS:
+                server.route(path, "GET")(portal)
             try:
                 self._dns = Dns(socketpool.SocketPool(wifi.radio), host)
             except Exception:  # without it the page is still at the address of the pedal
