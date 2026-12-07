@@ -4,6 +4,7 @@
 #
 # SPDX-License-Identifier: MIT
 from datetime import datetime
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -30,6 +31,22 @@ SRC_FILES = [
     "settings.toml",
     "uchameleon.py"
 ]
+
+# Files that an update of the pedal from its web page never replaces (see updater.py), or that aren't its
+UPDATE_EXCLUDE = ("boot.py", "code.py", "settings.toml", "boot_out.txt", "README.txt", "update.json")
+
+def write_update_manifest(root:Path, version:str) -> None:
+    """Writes update.json, which lists every file that the web page of the pedal sends to it with its
+    size and SHA-256, and version.txt, which is what the pedal reports as its version."""
+    (root / "version.txt").write_text(version)
+    files = {}
+    for path in sorted(root.rglob("*")):
+        relative = path.relative_to(root).as_posix()
+        if not path.is_file() or relative in UPDATE_EXCLUDE or "__pycache__" in path.parts or path.suffix == ".pyc":
+            continue
+        data = path.read_bytes()
+        files[relative] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    (root / "update.json").write_text(json.dumps({"version": version, "files": files}, indent=1))
 
 def run(cmd):
     result = subprocess.run(cmd, shell=True, check=True, capture_output=True)
@@ -62,6 +79,10 @@ def main():
         git_commit = run('git rev-parse --short HEAD')
     except subprocess.CalledProcessError:
         git_commit = "NO_COMMIT"
+    try:
+        git_version = run('git describe --tags --always')
+    except subprocess.CalledProcessError:
+        git_version = git_commit
 
     # get the project root directory
     build_dir = Path(__file__).parent
@@ -137,6 +158,7 @@ def main():
                 standalone_mode=False,
             )
             os.remove(temp_root_dir / "boot_out.txt")
+            write_update_manifest(temp_root_dir, git_version)
 
         # create the final zip file
         with zipfile.ZipFile(output_zip, "w", zipfile.ZIP_DEFLATED) as zf:

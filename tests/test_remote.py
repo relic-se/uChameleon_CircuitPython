@@ -40,6 +40,7 @@ class Device:
     def __init__(self):
         self.base_input_gain = 8.0
         self.output_gain = 3
+        self.muted = False
         self.left_button = Button()
         self.held = None
         self.hold_calls = []
@@ -344,6 +345,7 @@ def test_the_setup_is_not_saved_until_the_footswitch_is_pressed():
         "REMOTE_AP_SSID": "My pedal",
         "CIRCUITPY_WIFI_SSID": None,
         "CIRCUITPY_WIFI_PASSWORD": None,
+        "REMOTE_IP": None,
     }]
     assert pedal.resets == 0  # the page gets to see that it worked first
     pedal.finish()
@@ -450,7 +452,7 @@ def test_the_settings_do_not_contain_a_password(pedal, client):
     text = json.dumps(data)
     for secret in (PASSWORD, NETWORK, "wifi secret"):
         assert secret not in text
-    assert data["remote"] == {"mode": "wifi", "ap_ssid": "Mine", "wifi_ssid": "Home"}
+    assert data["remote"] == {"mode": "wifi", "ap_ssid": "Mine", "wifi_ssid": "Home", "wifi_ip": "", "name": "uchameleon-" + remote.device_id(UID).lower() + ".local", "name_custom": ""}
 
 
 def test_the_settings_describe_each_program(client):
@@ -559,6 +561,7 @@ def test_a_new_pedal_password_is_sent_hidden_and_saved(pedal, client):
         "REMOTE_AP_SSID": "Renamed",
         "CIRCUITPY_WIFI_SSID": None,
         "CIRCUITPY_WIFI_PASSWORD": None,
+        "REMOTE_IP": None,
     }]
     assert pedal.resets == 0
     pedal.finish()
@@ -667,3 +670,336 @@ def test_a_pedal_that_is_remote_controlled_updates_it_every_time(fresh_programs,
     for _ in range(3):
         programs._update_remote(Device())
     assert len(updates) == 3
+
+
+# The update of the files
+
+def update_api(pedal, tmp_path, monkeypatch):
+    import updater
+    monkeypatch.setattr(updater, "free_space", lambda root="/": 1_000_000)
+    pedal.api.updates = updater.Updater(str(tmp_path).replace("\\", "/"))
+    return updater
+
+
+def test_an_update_is_sent_with_signed_requests(pedal, client, tmp_path, monkeypatch):
+    import base64
+    update_api(pedal, tmp_path, monkeypatch)
+    data = b"hello"
+    manifest = {"version": "2.0", "files": {"programs/x.py": {"size": 5, "sha256": hashlib.sha256(data).hexdigest()}}}
+
+    status, body = client.request("POST", "/api/update/begin", {"manifest": manifest})
+    assert status == 200 and body["need"] == ["programs/x.py"]
+    status, body = client.request("PUT", "/api/update/file", {"path": "programs/x.py", "offset": 0, "data": base64.b64encode(data).decode()})
+    assert (status, body) == (200, {"size": 5})
+    status, body = client.request("GET", "/api/update")
+    assert status == 200 and body["state"] == "receiving"
+    status, body = client.request("POST", "/api/update/commit", {})
+    assert status == 200 and body["restart"] is True
+
+    pedal.finish()
+    assert pedal.resets == 1
+
+
+def test_the_update_needs_the_password(pedal, tmp_path, monkeypatch):
+    update_api(pedal, tmp_path, monkeypatch)
+    status, _ = pedal.api.handle("POST", "/api/update/begin", None, None, b"{}")
+    assert status == 401
+
+
+def test_a_problem_with_the_update_is_told_to_the_page(pedal, client, tmp_path, monkeypatch):
+    update_api(pedal, tmp_path, monkeypatch)
+    status, body = client.request("POST", "/api/update/begin", {"manifest": {"version": "1"}})
+    assert status == 400 and body["error"] == "update" and body["message"]
+    status, body = client.request("POST", "/api/update/commit", {})
+    assert status == 409
+
+
+def test_the_settings_tell_the_version(pedal, client, tmp_path, monkeypatch):
+    update_api(pedal, tmp_path, monkeypatch)
+    (tmp_path / "version.txt").write_text("1.2.3")
+    status, body = client.request("GET", "/api/settings")
+    assert body["version"] == "1.2.3"
+
+
+# The names of the pedal on its own network
+
+IP = bytes([192, 168, 4, 1])
+
+
+def dns_query(name="example.com", kind=1, ident=0x1234, flags=0x0100):
+    labels = b"".join(bytes([len(part)]) + part.encode() for part in name.split("."))
+    return ident.to_bytes(2, "big") + flags.to_bytes(2, "big") + b"\x00\x01\x00\x00\x00\x00\x00\x00" + labels + b"\x00" + kind.to_bytes(2, "big") + b"\x00\x01"
+
+
+@pytest.mark.parametrize("name", ["uchameleon.internal", "UChameleon.Internal"])
+def test_the_names_of_the_pedal_are_answered_with_its_address(name):
+    query = dns_query(name)
+    reply = remote.dns_answer(query, IP)
+    assert reply[:2] == query[:2]  # the same question id
+    assert reply[2:4] == b"\x81\x80"  # an answer
+    assert reply[4:12] == b"\x00\x01\x00\x01\x00\x00\x00\x00"  # one question, one answer
+    assert reply[12:len(query)] == query[12:]  # the question is repeated
+    assert reply.endswith(IP) and reply[len(query):len(query) + 2] == b"\xc0\x0c"
+
+
+@pytest.mark.parametrize("name", [
+    "example.com", "www.google.com", "uchameleon.com", "uchameleon",
+    "uchameleon.local", "www.uchameleon.internal", "internal", "uchameleon.internal.example.com",
+])
+def test_no_other_name_is_answered_with_an_address(name):
+    reply = remote.dns_answer(dns_query(name), IP)
+    assert reply[2:4] == b"\x81\x83"  # no such name
+    assert reply[6:8] == b"\x00\x00" and IP not in reply
+
+
+@pytest.mark.parametrize("name", remote.PORTAL_NAMES)
+def test_the_connectivity_checks_of_phones_are_answered_so_the_sign_in_page_opens(name):
+    reply = remote.dns_answer(dns_query(name), IP)
+    assert reply[2:4] == bytes([0x81, 0x80]) and reply.endswith(IP)
+
+
+def test_a_name_of_the_pedal_that_is_asked_for_as_ipv6_gets_an_empty_answer():
+    reply = remote.dns_answer(dns_query("uchameleon.internal", kind=28), IP)  # AAAA
+    assert reply[2:4] == b"\x81\x80" and reply[6:8] == b"\x00\x00" and IP not in reply
+
+
+def test_a_name_that_is_not_text_is_not_answered_with_an_address():
+    query = b"\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00" + b"\x03\xff\xfe\xfd" + b"\x00\x00\x01\x00\x01"
+    assert remote.dns_answer(query, IP)[2:4] == b"\x81\x83"
+
+
+@pytest.mark.parametrize("data", [
+    b"",
+    b"\x00" * 11,
+    dns_query(flags=0x8180),  # an answer, not a question
+    dns_query(flags=0x1000),  # not a standard query
+    dns_query()[:-3],  # cut short
+    dns_query()[:12] + b"\xc0\x0c" + b"\x00\x01\x00\x01",  # a compressed name
+])
+def test_something_that_is_not_a_question_gets_no_answer(data):
+    assert remote.dns_answer(data, IP) is None
+
+
+class Udp:
+    def __init__(self, packets):
+        self.packets = list(packets)
+        self.sent = []
+        self.bound = None
+
+    def bind(self, address):
+        self.bound = address
+
+    def setblocking(self, value):
+        self.blocking = value
+
+    def recvfrom_into(self, buffer):
+        if not self.packets:
+            raise OSError(11)
+        data, address = self.packets.pop(0)
+        buffer[:len(data)] = data
+        return len(data), address
+
+    def sendto(self, data, address):
+        self.sent.append((data, address))
+
+
+class Pool:
+    AF_INET = 2
+    SOCK_DGRAM = 2
+
+    def __init__(self, udp):
+        self.udp = udp
+
+    def socket(self, family, kind):
+        return self.udp
+
+
+def test_the_dns_answers_what_waits_and_stops_when_nothing_does():
+    udp = Udp([(dns_query("uchameleon.internal"), ("192.168.4.2", 5000)), (b"junk", ("192.168.4.2", 5001)), (dns_query("uchameleon.internal"), ("192.168.4.3", 5002))])
+    dns = remote.Dns(Pool(udp), "192.168.4.1")
+    dns.poll()
+    assert udp.bound == ("0.0.0.0", 53) and udp.blocking is False
+    assert [address for _, address in udp.sent] == [("192.168.4.2", 5000), ("192.168.4.3", 5002)]
+    dns.poll()  # nothing waits: no error
+    assert len(udp.sent) == 2
+
+
+# Silence while the flash is written
+
+def test_the_output_is_silent_while_an_update_is_sent_and_for_a_while_after(pedal, client, tmp_path, monkeypatch):
+    update_api(pedal, tmp_path, monkeypatch)
+    manifest = {"version": "2.0", "files": {"programs/x.py": {"size": 5, "sha256": hashlib.sha256(b"hello").hexdigest()}}}
+    assert pedal.device.muted is False
+    client.request("POST", "/api/update/begin", {"manifest": manifest})
+    assert pedal.device.muted is True
+
+    pedal.clock.advance(remote.MUTE_UPDATE / 1000 - 1)
+    pedal.api.tick()
+    assert pedal.device.muted is True  # a request that came in a while ago keeps it silent
+
+    client.request("PUT", "/api/update/file", {"path": "programs/x.py", "offset": 0, "data": "aGVsbG8="})
+    pedal.clock.advance(remote.MUTE_UPDATE / 1000 - 1)
+    pedal.api.tick()
+    assert pedal.device.muted is True  # and each request starts the time again
+
+    pedal.clock.advance(2)
+    pedal.api.tick()
+    assert pedal.device.muted is False  # the page went away: the sound comes back
+
+
+def test_cancelling_an_update_brings_the_sound_back_at_once(pedal, client, tmp_path, monkeypatch):
+    update_api(pedal, tmp_path, monkeypatch)
+    client.request("POST", "/api/update/begin", {"manifest": {"version": "1"}})
+    assert pedal.device.muted is True
+    client.request("DELETE", "/api/update")
+    assert pedal.device.muted is False
+
+
+def test_the_output_is_silent_for_a_moment_while_settings_are_saved(pedal, client):
+    status, _ = client.request("PUT", "/api/settings", {"values": {"MONO": False}})
+    assert status == 200 and pedal.device.muted is True
+    pedal.clock.advance(remote.MUTE_SAVE / 1000 + 0.1)
+    pedal.api.tick()
+    assert pedal.device.muted is False
+
+
+def test_the_output_stays_on_when_nothing_is_written(pedal, client):
+    client.request("PUT", "/api/settings", {"values": {"INPUT_GAIN": 12.0}, "persist": False})
+    client.request("PUT", "/api/settings", {"values": {"PROGRAM": "distortion.py"}})  # already loaded
+    assert pedal.device.muted is False
+
+
+# Finding the pedal on a wifi network
+
+def test_the_pedal_says_its_name_to_the_page(pedal):
+    name = "uchameleon-" + remote.device_id(UID).lower()
+    assert remote.host_name(UID) == name
+    assert pedal.api.hello()["name"] == name + ".local"
+
+
+@pytest.mark.parametrize("value", ["192.168.1.50", " 10.0.0.7 ", "172.16.254.2"])
+def test_a_fixed_address_is_accepted(value):
+    assert remote.parse_ip(value) == value.strip()
+
+
+@pytest.mark.parametrize("value", [
+    "", "192.168.1", "192.168.1.256", "a.b.c.d", "192.168.1.1.1", "0.0.0.0", "127.0.0.1", "224.0.0.1",
+    "192.168.1.0", "192.168.1.255", "192.168.-1.5", 5, None, "1234.1.1.1",
+])
+def test_an_address_that_can_not_be_the_pedal_is_refused(value):
+    with pytest.raises(ValueError):
+        remote.parse_ip(value)
+
+
+def test_a_fixed_address_is_saved_with_the_wifi(pedal, client):
+    counter = client.counter + 1
+    body = {"mode": "wifi", "wifi_ssid": "Home", "wifi_password": client.mask("wifi", "pw", counter), "wifi_ip": "192.168.1.50"}
+    assert client.request("PUT", "/api/remote", body)[0] == 200
+    assert pedal.saves[0]["REMOTE_IP"] == "192.168.1.50"
+
+
+def test_an_empty_fixed_address_goes_back_to_the_router_choosing(pedal, client):
+    counter = client.counter + 1
+    body = {"mode": "wifi", "wifi_ssid": "Home", "wifi_password": client.mask("wifi", "pw", counter), "wifi_ip": ""}
+    assert client.request("PUT", "/api/remote", body)[0] == 200
+    assert pedal.saves[0]["REMOTE_IP"] is None
+
+
+def test_the_fixed_address_is_kept_when_the_page_does_not_send_it(pedal, client):
+    counter = client.counter + 1
+    body = {"mode": "wifi", "wifi_ssid": "Home", "wifi_password": client.mask("wifi", "pw", counter)}
+    client.request("PUT", "/api/remote", body)
+    assert "REMOTE_IP" not in pedal.saves[0]
+
+
+def test_a_bad_fixed_address_is_not_saved(pedal, client):
+    body = {"mode": "wifi", "wifi_ssid": "Home", "wifi_ip": "300.1.1.1"}
+    assert client.request("PUT", "/api/remote", body)[0] == 400
+    assert pedal.saves == []
+
+
+def test_the_pedal_name_is_answered_on_its_own_network():
+    name = remote.host_name(UID) + ".local"
+    names = remote.NAMES + (name,)
+    assert remote.dns_answer(dns_query(name), IP, names).endswith(IP)
+    assert remote.dns_answer(dns_query("uchameleon.internal"), IP, names).endswith(IP)
+    assert remote.dns_answer(dns_query("uchameleon-0000.local"), IP, names)[2:4] == bytes([0x81, 0x83])
+
+
+class Radio:
+    def __init__(self, ip="192.168.1.77"):
+        self.ipv4_address = ip
+        self.ipv4_subnet = "255.255.255.0"
+        self.ipv4_gateway = "192.168.1.1"
+        self.ipv4_dns = "192.168.1.1"
+        self.set = None
+
+    def set_ipv4_address(self, **kwargs):
+        self.set = kwargs
+
+
+class Wifi:
+    def __init__(self, radio):
+        self.radio = radio
+
+
+def fix_address(monkeypatch, ip, radio):
+    monkeypatch.setattr(remote.settings, "get", lambda key, default=None: ip if key == "REMOTE_IP" else default)
+    remote.Remote(None, None, uid=UID, api=object())._fix_address(Wifi(radio))
+
+
+def test_the_chosen_address_is_set_with_the_mask_and_gateway_of_the_router(monkeypatch):
+    radio = Radio()
+    fix_address(monkeypatch, "192.168.1.50", radio)
+    assert str(radio.set["ipv4"]) == "192.168.1.50"
+    assert radio.set["netmask"] == "255.255.255.0" and radio.set["gateway"] == "192.168.1.1"
+
+
+def test_nothing_is_set_without_a_chosen_address_or_when_it_is_already_the_one(monkeypatch):
+    for ip, current in ((None, "192.168.1.77"), ("", "192.168.1.77"), ("192.168.1.50", "192.168.1.50")):
+        radio = Radio(current)
+        fix_address(monkeypatch, ip, radio)
+        assert radio.set is None
+
+
+def test_a_radio_that_refuses_the_address_leaves_the_one_of_the_router(monkeypatch):
+    radio = Radio()
+    radio.set_ipv4_address = lambda **kwargs: (_ for _ in ()).throw(RuntimeError("no"))
+    fix_address(monkeypatch, "192.168.1.50", radio)  # doesn't raise
+
+
+# The name that the player chooses
+
+@pytest.mark.parametrize("value,expected", [("my-pedal", "my-pedal"), (" My-Pedal.LOCAL ", "my-pedal"), ("a", "a"), ("pedal2", "pedal2")])
+def test_a_chosen_name_is_accepted(value, expected):
+    assert remote.parse_host(value) == expected
+
+
+@pytest.mark.parametrize("value", ["", ".local", "-pedal", "pedal-", "my pedal", "my_pedal", "pedal.example", "pédal", "a" * 64, 5, None])
+def test_a_name_that_can_not_be_a_host_name_is_refused(value):
+    with pytest.raises(ValueError):
+        remote.parse_host(value)
+
+
+def test_the_default_name_is_used_unless_one_was_chosen():
+    assert remote.host_name(UID) == remote.host_name(UID, None) == remote.host_name(UID, "")
+    assert remote.host_name(UID, "my-pedal") == "my-pedal"
+
+
+def test_a_chosen_name_is_saved_and_shown(pedal, client):
+    status, _ = client.request("PUT", "/api/remote", {"name": "Stage-Left.local"})
+    assert status == 200 and pedal.saves == [{"REMOTE_NAME": "stage-left"}]
+    pedal.file["REMOTE_NAME"] = "stage-left"
+    data = client.request("GET", "/api/settings")[1]
+    assert data["remote"]["name"] == "stage-left.local" and data["remote"]["name_custom"] == "stage-left"
+    assert pedal.api.hello()["name"] == "stage-left.local"
+
+
+def test_an_empty_name_goes_back_to_the_default(pedal, client):
+    assert client.request("PUT", "/api/remote", {"name": ""})[0] == 200
+    assert pedal.saves == [{"REMOTE_NAME": None}]
+
+
+def test_a_bad_name_is_not_saved(pedal, client):
+    assert client.request("PUT", "/api/remote", {"name": "not a name"})[0] == 400
+    assert pedal.saves == []

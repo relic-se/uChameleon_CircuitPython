@@ -14,10 +14,12 @@ To use it, flash the board with the `raspberry_pi_pico2_w` build of CircuitPytho
 ### First connection
 
 1. Join the network `uChameleon_XXXX` with the password `uchameleon_XXXX`. XXXX is the last four characters of the id of your board, so each pedal has its own.
-2. Open the page of the pedal in a browser. It is normally http://192.168.4.1.
+2. The page of the pedal opens by itself as the sign-in page of the network, as it does for the wifi of a hotel. If it doesn't, open http://uchameleon.internal or http://uchameleon-XXXX.local (XXXX is the id of your board, in lowercase). The pedal answers for those names and for the connectivity checks of phones and computers, and for no other name. The address of the pedal, http://192.168.4.1, works too.
 3. Choose a pedal password and a new network password. The default network password can't be kept. You can also have the pedal join your wifi network instead of making its own.
 4. When both LEDs of the pedal blink, press the left footswitch within 30 seconds. This shows that you have the pedal in your hands, and it is why the pedal can't be taken over by someone in range who knows the default password.
 5. The pedal restarts. Join the network again with the new password, open the page and unlock it with the pedal password.
+
+If the pedal joins your own wifi network, `uchameleon.internal` doesn't exist there, because the pedal's own network answers it. The pedal is at `http://uchameleon-XXXX.local` instead, which works on most phones and computers, and it tells your router the name `uchameleon-XXXX`, so the router may show and resolve it too. The page says which name to open before the pedal restarts. The wifi form also has an optional fixed address, such as `192.168.1.50`: the pedal takes it instead of the one that the router chooses, so you know the address before the restart. Choose one that no other device has, outside the range that your router hands out. Set `REMOTE_IP` in `settings.toml` to do the same by hand. The name can be changed too, in the "Pedal name" field (`REMOTE_NAME` in `settings.toml`): `stage-left` makes the pedal `http://stage-left.local`, which helps when you have more than one. Empty keeps `uchameleon-XXXX`.
 
 The page changes the program, the input and output gain, the sample rate, mono and USB audio, and the wifi settings. The program and the gains apply right away. The rest are written to `settings.toml` and apply when the pedal restarts, which the page does for you. Set `REMOTE = false` in `settings.toml` to turn wifi off.
 
@@ -58,3 +60,19 @@ The first line is the name of the program, and the paragraph after it is the des
 | `knob steps` | The number of positions of the middle knob, if it picks one of a few things |
 
 A program without a docstring is drawn with the names of the parts of the pedal (`POT0`, `SW0`, `BTN0`), and `"""` has to be used for the quotes, not `'''`. Only the first 40 lines of a file are read.
+
+### Updating the firmware
+
+The page has a Firmware button. It lists the versions on GitHub, and Update downloads the one that is chosen, sends the pedal the files that differ from the ones that it has, and restarts it. This needs a device with internet, which is the case when the pedal has joined your wifi network. When you are on the network that the pedal makes, which has no internet, download the `uChameleon_CircuitPython.zip` of a release first, and choose that file on the same screen. The zip is also the only way to update the libraries.
+
+How it is kept safe:
+
+- Nothing is replaced while the files are sent. They wait in `/update`, and each one is checked against its SHA-256 as soon as it is complete. A file that doesn't match is thrown away.
+- The pedal replaces the files when it starts (`updater.py`, called by `boot.py`), one file at a time, and keeps the old ones in `/backup`. If the power goes away halfway, it carries on at the next start.
+- The new files are on trial until the pedal has run for 15 seconds. A program that stops with an error, or a pedal that doesn't get that far in three starts, puts the old files back by itself.
+- `boot.py`, `code.py` and `settings.toml` are never replaced: the first two have to work for all of the above, and the last one is what you set up. Changes to them need the USB drive.
+- The pedal needs room for the files that differ and the old copies of them, and refuses an update that doesn't fit.
+
+The SHA-256 of each file comes with the update, so it finds a download that was damaged but doesn't prove who made it. The update is as trustworthy as the place it was downloaded from, which is the GitHub repository of this project, over HTTPS.
+
+A release zip has `update.json`, which `build/build.py` writes: the version and the size and SHA-256 of each file. The version is also written to `version.txt` on the pedal.

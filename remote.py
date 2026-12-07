@@ -22,6 +22,7 @@ import os
 import time
 
 import settings
+import updater
 
 try:
     from typing import Any, Callable
@@ -39,6 +40,8 @@ CONFIRM_DELAY = 2500  # ms between the footswitch and the restart, for the page 
 MIN_PASSWORD = 8  # characters, the same as the least that wpa2 allows for a network
 MAX_PASSWORD = 63  # characters, the most that wpa2 allows for a network
 MAX_SSID = 32
+MUTE_UPDATE = 10000  # ms of silence from each request of an update, so that it ends if the page goes away
+MUTE_SAVE = 400  # ms of silence for a write to settings.toml
 
 STATUS_TEXT = {
     200: "OK",
@@ -71,6 +74,37 @@ def device_id(uid: bytes|None = None) -> str:
     if uid is None:
         uid = microcontroller.cpu.uid
     return binascii.hexlify(bytes(uid)[-2:]).decode().upper()
+
+
+def host_name(uid: bytes|None = None, custom: Any = None) -> str:
+    """The name of the pedal on a network, like uchameleon-3f2a unless the player chose one. It is the
+    name that the router is told, and with .local added it is the name that is announced over mDNS."""
+    return custom or "uchameleon-" + device_id(uid).lower()
+
+
+def parse_host(value: Any) -> str:
+    """Checks the name that the player chose for the pedal, with or without .local. Returns the name
+    in lowercase, or raises ValueError."""
+    name = value.strip().lower() if type(value) is str else ""
+    if name.endswith(".local"):
+        name = name[:-6]
+    if not 1 <= len(name) <= 63 or name[0] == "-" or name[-1] == "-" or not all(
+        "a" <= c <= "z" or "0" <= c <= "9" or c == "-" for c in name
+    ):
+        raise ValueError("The pedal name can only have letters, numbers and hyphens")
+    return name
+
+
+def parse_ip(value: Any) -> str:
+    """Checks the address that the player chose for the pedal on their wifi network. Returns it as
+    text, or raises ValueError."""
+    parts = value.strip().split(".") if type(value) is str else []
+    if len(parts) != 4 or not all(p.isdigit() and len(p) <= 3 for p in parts):
+        raise ValueError("The fixed address must be four numbers like 192.168.1.50")
+    numbers = [int(p) for p in parts]
+    if max(numbers) > 255 or numbers[0] in (0, 127) or numbers[0] >= 224 or numbers[3] in (0, 255):
+        raise ValueError("That can't be the address of the pedal")
+    return ".".join(str(n) for n in numbers)
 
 
 def default_ssid(uid: bytes|None = None) -> str:
@@ -207,6 +241,9 @@ def parse_remote(data: dict, complete: bool, uid: bytes|None = None) -> dict:
             raise ValueError("Choose a network password other than the default")
         result["REMOTE_AP_PASSWORD"] = password
 
+    if "name" in data:  # empty goes back to the default name
+        result["REMOTE_NAME"] = parse_host(data["name"]) if data["name"] else None
+
     if "ap_ssid" in data:
         result["REMOTE_AP_SSID"] = _text(data, "ap_ssid", "network name", 1, MAX_SSID)
 
@@ -219,10 +256,14 @@ def parse_remote(data: dict, complete: bool, uid: bytes|None = None) -> dict:
         if type(password) is not str or len(password) > MAX_PASSWORD:
             raise ValueError("The wifi password must be at most {} characters".format(MAX_PASSWORD))
         result["CIRCUITPY_WIFI_PASSWORD"] = password
+        ip = data.get("wifi_ip")
+        if "wifi_ip" in data:  # empty goes back to the address that the router chooses
+            result["REMOTE_IP"] = parse_ip(ip) if ip else None
     elif mode == "ap":
         # Not joining a network, so the supervisor has nothing to connect to at boot
         result["CIRCUITPY_WIFI_SSID"] = None
         result["CIRCUITPY_WIFI_PASSWORD"] = None
+        result["REMOTE_IP"] = None
     elif mode is not None:
         raise ValueError("Invalid request")
 
@@ -246,6 +287,7 @@ class Api:
         uid: bytes|None = None,
         get: Callable = settings.get,
         save: Callable = settings.save,
+        updates: Any = None,
     ) -> None:
         self.device = device
         self.programs = programs
@@ -254,7 +296,9 @@ class Api:
         self._uid = uid
         self._get = get
         self._save = save
+        self.updates = updates if updates is not None else updater.Updater()
         self.auth = Auth(self._password, now, random)
+        self._mute_until = 0
         self._setup = None  # the values that wait for the footswitch
         self._state = "idle"  # idle, pending, confirmed, expired, error
         self._actions = []
@@ -288,7 +332,20 @@ class Api:
         """Whether the player has to press the footswitch."""
         return self._state == "pending"
 
+    # Writing to the flash holds up the program for a moment, which the audio would show as a stutter
+    # or a buzz, so the output is silent while it is written
+
+    def _mute(self, ms: int) -> None:
+        self._mute_until = max(self._mute_until, self._now() + ms)
+        self.device.muted = True
+
+    def _unmute(self) -> None:
+        self._mute_until = 0
+        self.device.muted = False
+
     def tick(self) -> None:
+        if self._mute_until and self._now() >= self._mute_until:
+            self._unmute()
         if self._state == "pending" and self._now() >= self._setup[0]:
             self._state = "expired"
             self._setup = None
@@ -297,6 +354,7 @@ class Api:
         """The footswitch was pressed: saves the setup and restarts the pedal."""
         if self._state != "pending":
             return
+        self._mute(MUTE_SAVE)
         try:
             self._save(self._setup[1])
         except OSError:
@@ -317,6 +375,7 @@ class Api:
     def hello(self) -> dict:
         return {
             "id": device_id(self._uid),
+            "name": host_name(self._uid, self._get("REMOTE_NAME")) + ".local",
             "setup": self.is_setup(),
             "nonce": self.auth.hello(),
             "locked": self.auth.locked_for(),
@@ -353,6 +412,11 @@ class Api:
             ("PUT", "/api/settings"),
             ("PUT", "/api/remote"),
             ("POST", "/api/restart"),
+            ("GET", "/api/update"),
+            ("DELETE", "/api/update"),
+            ("POST", "/api/update/begin"),
+            ("PUT", "/api/update/file"),
+            ("POST", "/api/update/commit"),
         ):
             return 404, {"error": "not-found"}
 
@@ -362,6 +426,8 @@ class Api:
         if result != OK:
             return 401, {"error": result}
 
+        if path.startswith("/api/update"):
+            return self._update(method, path, body)
         if method == "GET":
             return 200, self._settings()
         if path == "/api/restart":
@@ -406,12 +472,36 @@ class Api:
             "values": values,
             "schema": settings.describe(programs),
             "programs": {name: self.programs.get_info(name) for name in programs},
+            "version": self.updates.version(),
             "remote": {
                 "mode": "wifi" if self._get("CIRCUITPY_WIFI_SSID") else "ap",
                 "ap_ssid": self._get("REMOTE_AP_SSID") or default_ssid(self._uid),
                 "wifi_ssid": self._get("CIRCUITPY_WIFI_SSID") or "",
+                "wifi_ip": self._get("REMOTE_IP") or "",
+                "name": host_name(self._uid, self._get("REMOTE_NAME")) + ".local",
+                "name_custom": self._get("REMOTE_NAME") or "",
             },
         }
+
+    def _update(self, method: str, path: str, body: bytes) -> tuple:
+        try:
+            if path == "/api/update":
+                if method == "DELETE":
+                    self._mute(MUTE_SAVE)
+                    self.updates.abort()  # writes to the flash, and then there is nothing left to wait for
+                    self._unmute()
+                return 200, self.updates.status()
+            self._mute(MUTE_UPDATE)
+            data = self._json(body)
+            if path == "/api/update/begin":
+                return 200, self.updates.begin(data.get("manifest"))
+            if path == "/api/update/file":
+                return 200, self.updates.put(data.get("path"), data.get("offset"), data.get("data"))
+            result = self.updates.commit()
+            self.later(self._reset)
+            return 200, result
+        except updater.UpdateError as e:
+            return e.status, dict(e.extra, error="update", message=e.message)
 
     def _put_settings(self, body: bytes) -> tuple:
         data = self._json(body)
@@ -436,6 +526,7 @@ class Api:
             changed.pop("PROGRAM", None)
         try:
             if changed:
+                self._mute(MUTE_SAVE)
                 self._save(changed)
         except OSError:
             return 409, {"error": "storage", "message": "The pedal's storage is in use over USB"}
@@ -459,11 +550,94 @@ class Api:
         if not values:
             raise ValueError("Invalid request")
         try:
+            self._mute(MUTE_SAVE)
             self._save(values)
         except OSError:
             return 409, {"error": "storage", "message": "The pedal's storage is in use over USB"}
         self.later(self._reset)
         return 200, {"restart": True}
+
+
+# The names of the pedal on its own network, so that nobody has to know its address. The pedal answers
+# for this one and no other name: it isn't a DNS server for anything else.
+
+NAMES = ("uchameleon.internal",)  # not .local, which phones and computers send to mDNS instead of the DNS server
+
+# A phone or computer that joins the network asks for one of these addresses to find out if it has
+# internet. They are answered, and the requests sent to the page, so that the page opens by itself as
+# the sign-in page of the network. Any other name still gets "no such name".
+
+PORTAL_NAMES = (
+    "connectivitycheck.gstatic.com", "connectivitycheck.android.com", "clients3.google.com",  # Android
+    "captive.apple.com",  # Apple
+    "www.msftconnecttest.com", "dns.msftncsi.com", "www.msftncsi.com",  # Windows
+    "detectportal.firefox.com",  # Firefox
+)
+
+PORTAL_PATHS = (
+    "/generate_204",
+    "/gen_204",
+    "/hotspot-detect.html",
+    "/library/test/success.html",
+    "/connecttest.txt",
+    "/ncsi.txt",
+    "/redirect",
+    "/canonical.html",
+    "/success.txt",
+    "/check_network_status.txt",
+)
+
+
+def dns_answer(query: bytes, ip: bytes, names: tuple = NAMES + PORTAL_NAMES) -> bytes|None:
+    """The answer to a DNS question: the address of the pedal if the name is one of names, and "no such
+    name" for any other. Returns None for something that isn't a question. A name of the pedal that is
+    asked for as something else than an address (IPv6) gets an empty answer."""
+    if len(query) < 17 or query[2] & 0xF8 or query[4:6] != b"\x00\x01":  # a standard query of one question
+        return None
+    i = 12
+    labels = []
+    while i < len(query) and query[i]:
+        if query[i] & 0xC0:  # a compressed name can't be in the question
+            return None
+        labels.append(query[i + 1:i + 1 + query[i]])
+        i += query[i] + 1
+    end = i + 5  # the zero that ends the name, then the type and the class
+    if end > len(query):
+        return None
+    try:
+        name = ".".join(str(label, "utf-8") for label in labels).lower()
+    except ValueError:
+        name = ""
+    known = name in names
+    is_address = query[i + 1:i + 3] == b"\x00\x01"
+    flags = b"\x81\x80" if known else b"\x81\x83"  # the second is "no such name"
+    reply = query[:2] + flags + b"\x00\x01" + (b"\x00\x01" if known and is_address else b"\x00\x00") + b"\x00\x00\x00\x00"
+    reply += query[12:end]
+    if known and is_address:
+        reply += b"\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x3c\x00\x04" + ip
+    return reply
+
+
+class Dns:
+    """Answers the DNS questions of the clients of the pedal's own network."""
+
+    def __init__(self, pool: Any, address: str, names: tuple = NAMES + PORTAL_NAMES) -> None:
+        self._names = names
+        self._ip = bytes(int(part) for part in address.split("."))
+        self._socket = pool.socket(pool.AF_INET, pool.SOCK_DGRAM)
+        self._socket.bind(("0.0.0.0", 53))
+        self._socket.setblocking(False)
+        self._buffer = bytearray(256)
+
+    def poll(self) -> None:
+        for _ in range(4):  # as many as wait, but a few, as the program has to go on
+            try:
+                size, address = self._socket.recvfrom_into(self._buffer)
+            except OSError:
+                return  # nothing is waiting
+            reply = dns_answer(bytes(self._buffer[:size]), self._ip, self._names)
+            if reply:
+                self._socket.sendto(reply, address)
 
 
 class Remote:
@@ -475,6 +649,8 @@ class Remote:
         self._uid = uid
         self._server = None
         self._mdns = None
+        self._dns = None
+        self._ap = False
         self._next_poll = 0
         self._leds_held = False
 
@@ -483,7 +659,7 @@ class Remote:
         isn't possible."""
         import socketpool
         import wifi
-        from adafruit_httpserver import Server, Request, Response, JSONResponse, FileResponse
+        from adafruit_httpserver import Server, Request, Response, JSONResponse, FileResponse, Redirect
 
         host = self._connect(wifi)
         if host is None:
@@ -515,6 +691,10 @@ class Remote:
             ("/api/settings", ["GET", "PUT"]),
             ("/api/remote", "PUT"),
             ("/api/restart", "POST"),
+            ("/api/update", ["GET", "DELETE"]),
+            ("/api/update/begin", "POST"),
+            ("/api/update/file", "PUT"),
+            ("/api/update/commit", "POST"),
         ):
             server.route(path, methods)(respond)
 
@@ -522,31 +702,70 @@ class Remote:
         def index(request: Request) -> Response:
             return FileResponse(request, "index.html", "/www", headers={"Cache-Control": "no-store"})
 
+        if self._ap:
+            # uchameleon.internal is the pedal on its own network, and joining it
+            # opens the page as the sign-in page
+            def portal(request: Request) -> Response:
+                return Redirect(request, "http://" + host + "/")
+
+            for path in PORTAL_PATHS:
+                server.route(path, "GET")(portal)
+            try:
+                self._dns = Dns(socketpool.SocketPool(wifi.radio), host, NAMES + (self._host() + ".local",) + PORTAL_NAMES)
+            except Exception:  # without it the page is still at the address of the pedal
+                self._dns = None
+
         server.socket_timeout = 0.5  # seconds a request may take to arrive, as it holds up the program
         server.start(host, PORT)
         self._server = server
         return True
 
+    def _host(self) -> str:
+        return host_name(self._uid, settings.get("REMOTE_NAME"))
+
+    def _fix_address(self, wifi: Any) -> None:
+        """Takes the address that the player chose, with the mask and the gateway that the router gave.
+        Without it, or if that doesn't work, the pedal keeps the address that the router chose."""
+        ip = settings.get("REMOTE_IP")
+        if not ip or str(wifi.radio.ipv4_address) == ip:
+            return
+        try:
+            import ipaddress
+            wifi.radio.set_ipv4_address(
+                ipv4=ipaddress.ip_address(ip),
+                netmask=wifi.radio.ipv4_subnet,
+                gateway=wifi.radio.ipv4_gateway,
+                ipv4_dns=wifi.radio.ipv4_dns,
+            )
+        except Exception:
+            pass
+
     def _connect(self, wifi: Any) -> str|None:
         """Returns the address of the pedal on the network that it is on or made."""
         ssid = settings.get("CIRCUITPY_WIFI_SSID")
         if ssid:
+            try:
+                wifi.radio.hostname = self._host()  # what the router shows, and may resolve
+            except (AttributeError, ValueError, RuntimeError, OSError):
+                pass
             if not wifi.radio.connected:
                 try:
                     wifi.radio.connect(ssid, settings.get("CIRCUITPY_WIFI_PASSWORD", ""), timeout=5)
                 except (ConnectionError, OSError, TimeoutError, RuntimeError):
                     pass
             if wifi.radio.connected:
+                self._fix_address(wifi)  # before the name is announced with it
                 try:
                     import mdns
                     self._mdns = mdns.Server(wifi.radio)
-                    self._mdns.hostname = "uchameleon-" + device_id(self._uid).lower()
+                    self._mdns.hostname = self._host()
                     self._mdns.advertise_service(service_type="_http", protocol="_tcp", port=PORT)
                 except (ImportError, RuntimeError, OSError):
                     pass
                 return str(wifi.radio.ipv4_address)
 
         # The pedal makes its own network, which is also what it does when the other can't be joined
+        self._ap = True
         if not wifi.radio.ap_active:
             wifi.radio.start_ap(
                 ssid=settings.get("REMOTE_AP_SSID") or default_ssid(self._uid),
@@ -576,6 +795,11 @@ class Remote:
                 self._server.poll()
             except Exception:  # a client that goes away halfway through a request
                 pass
+            if self._dns is not None:
+                try:
+                    self._dns.poll()
+                except Exception:
+                    pass
 
 
 def start(device: Any, programs: Any) -> Remote|None:

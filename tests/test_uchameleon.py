@@ -161,3 +161,23 @@ def test_volume_is_set_before_unmuting():
     writes = pedal._codec.writes
     assert writes.index("left_dac_volume") < writes.index("left_dac_muted")
     assert pedal._codec.left_dac_muted is False
+
+
+def test_the_line_output_is_muted_and_unmuted_once_per_change():
+    pedal = make_pedal(mono=False)
+    pedal._muted = False
+    pedal._codec.writes.clear()
+    pedal.muted = True
+    pedal.muted = True  # nothing more to write
+    assert pedal.muted is True
+    assert pedal._codec.left_line_output_muted is True and pedal._codec.right_line_output_muted is True
+    assert pedal._codec.writes == ["left_line_output_muted", "right_line_output_muted"]
+    pedal.muted = False
+    assert pedal.muted is False and pedal._codec.left_line_output_muted is False
+
+
+def test_a_mono_pedal_only_mutes_the_left_output():
+    pedal = make_pedal(mono=True)
+    pedal._muted = False
+    pedal.muted = True
+    assert not hasattr(pedal._codec, "right_line_output_muted")
