@@ -517,9 +517,9 @@ class Api:
 
 
 # The names of the pedal on its own network, so that nobody has to know its address. The pedal answers
-# for these two and no other name: it isn't a DNS server for anything else.
+# for this one and no other name: it isn't a DNS server for anything else.
 
-NAMES = ("uchameleon.local", "uchameleon.internal")
+NAMES = ("uchameleon.internal",)  # not .local, which phones and computers send to mDNS instead of the DNS server
 
 # A phone or computer that joins the network asks for one of these addresses to find out if it has
 # internet. They are answered, and the requests sent to the page, so that the page opens by itself as
@@ -660,7 +660,7 @@ class Remote:
             return FileResponse(request, "index.html", "/www", headers={"Cache-Control": "no-store"})
 
         if self._ap:
-            # uchameleon.local and uchameleon.internal are the pedal on its own network, and joining it
+            # uchameleon.internal is the pedal on its own network, and joining it
             # opens the page as the sign-in page
             def portal(request: Request) -> Response:
                 return Redirect(request, "http://" + host + "/")

@@ -729,7 +729,7 @@ def dns_query(name="example.com", kind=1, ident=0x1234, flags=0x0100):
     return ident.to_bytes(2, "big") + flags.to_bytes(2, "big") + b"\x00\x01\x00\x00\x00\x00\x00\x00" + labels + b"\x00" + kind.to_bytes(2, "big") + b"\x00\x01"
 
 
-@pytest.mark.parametrize("name", ["uchameleon.local", "uchameleon.internal", "UChameleon.Local"])
+@pytest.mark.parametrize("name", ["uchameleon.internal", "UChameleon.Internal"])
 def test_the_names_of_the_pedal_are_answered_with_its_address(name):
     query = dns_query(name)
     reply = remote.dns_answer(query, IP)
@@ -742,7 +742,7 @@ def test_the_names_of_the_pedal_are_answered_with_its_address(name):
 
 @pytest.mark.parametrize("name", [
     "example.com", "www.google.com", "uchameleon.com", "uchameleon",
-    "www.uchameleon.local", "x.uchameleon.internal", "local", "uchameleon.local.example.com",
+    "uchameleon.local", "www.uchameleon.internal", "internal", "uchameleon.internal.example.com",
 ])
 def test_no_other_name_is_answered_with_an_address(name):
     reply = remote.dns_answer(dns_query(name), IP)
@@ -757,7 +757,7 @@ def test_the_connectivity_checks_of_phones_are_answered_so_the_sign_in_page_open
 
 
 def test_a_name_of_the_pedal_that_is_asked_for_as_ipv6_gets_an_empty_answer():
-    reply = remote.dns_answer(dns_query("uchameleon.local", kind=28), IP)  # AAAA
+    reply = remote.dns_answer(dns_query("uchameleon.internal", kind=28), IP)  # AAAA
     assert reply[2:4] == b"\x81\x80" and reply[6:8] == b"\x00\x00" and IP not in reply
 
 
@@ -813,7 +813,7 @@ class Pool:
 
 
 def test_the_dns_answers_what_waits_and_stops_when_nothing_does():
-    udp = Udp([(dns_query("uchameleon.local"), ("192.168.4.2", 5000)), (b"junk", ("192.168.4.2", 5001)), (dns_query("uchameleon.internal"), ("192.168.4.3", 5002))])
+    udp = Udp([(dns_query("uchameleon.internal"), ("192.168.4.2", 5000)), (b"junk", ("192.168.4.2", 5001)), (dns_query("uchameleon.internal"), ("192.168.4.3", 5002))])
     dns = remote.Dns(Pool(udp), "192.168.4.1")
     dns.poll()
     assert udp.bound == ("0.0.0.0", 53) and udp.blocking is False
