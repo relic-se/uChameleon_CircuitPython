@@ -184,6 +184,15 @@ def test_hmac_is_the_standard_one(key_size, message_size):
     assert remote.hmac_sha256(key, message) == hmac.new(key, message, hashlib.sha256).digest()
 
 
+def test_hmac_only_needs_what_the_hashlib_of_circuitpython_has(monkeypatch):
+    # CircuitPython's hashlib has new() and nothing else: no sha256(), no algorithms_available
+    class CircuitPythonHashlib:
+        new = staticmethod(hashlib.new)
+
+    monkeypatch.setattr(remote, "hashlib", CircuitPythonHashlib)
+    assert remote.hmac_sha256(b"key", b"message") == hmac.new(b"key", b"message", hashlib.sha256).digest()
+
+
 def test_a_signed_request_is_accepted_and_the_counter_moves_on(pedal, client):
     status, data = client.request("GET", "/api/settings")
     assert status == 200

@@ -83,12 +83,17 @@ def default_password(uid: bytes|None = None) -> str:
 
 # Proof of the password
 
+def _sha256(data: bytes) -> bytes:
+    # CircuitPython's hashlib only has new(), not sha256()
+    return hashlib.new("sha256", data).digest()
+
+
 def hmac_sha256(key: bytes, message: bytes) -> bytes:
     if len(key) > 64:
-        key = hashlib.sha256(key).digest()
+        key = _sha256(key)
     key = key + bytes(64 - len(key))
-    inner = hashlib.sha256(bytes(b ^ 0x36 for b in key) + message).digest()
-    return hashlib.sha256(bytes(b ^ 0x5C for b in key) + inner).digest()
+    inner = _sha256(bytes(b ^ 0x36 for b in key) + message)
+    return _sha256(bytes(b ^ 0x5C for b in key) + inner)
 
 
 def _equal(a: bytes, b: bytes) -> bool:
