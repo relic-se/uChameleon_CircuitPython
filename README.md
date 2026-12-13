@@ -25,6 +25,8 @@ If the pedal joins your own wifi network, `uchameleon.internal` doesn't exist th
 
 `connect/index.html` is a page for a website: serve the folder as `/connect/`, or paste what is between its two `EMBED` lines into a "Custom HTML" block of a WordPress page (it has no dependencies, and inside a page it takes the font of the page).
 
+For WordPress there is also a plugin, μChameleon Connect: `python wordpress/build_plugin.py` makes `dist/uchameleon-connect.zip` from the same page (a release has it as an asset). Upload it under Plugins, then add the shortcode `[uchameleon_connect]` to a page, or the block "μChameleon Connect" in the block editor.
+
 - **Look on my network.** A page on https can ask a device of your own network only if the browser lets it, which Chrome and Edge do after asking the person once (Local Network Access). The page asks the addresses that homes use for `/api/hello`, which the pedal answers to any page (and nothing else), and lists the pedals that answer, each with an Open button. Nothing is registered anywhere. Safari, Firefox and every browser on an iPhone don't allow this yet, and the page says so and points to `http://uchameleon-XXXX.local`.
 - **Set up with USB.** In Chrome or Edge on a computer, choose the pedal's `CIRCUITPY` drive and the page writes `settings.toml` (wifi, pedal password, optional name and fixed address), restarts the pedal over its serial port and reads the address that the pedal prints (`uChameleon remote: {...}`), so it can open it for you. Having the drive in hand takes the place of the footswitch.
 - A new pedal on its own network: `http://uchameleon.internal`.

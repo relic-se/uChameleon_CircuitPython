@@ -31,6 +31,10 @@ jobs:
       shell: bash
       run: |
         python build/build.py
+    - name: Build WordPress plugin
+      shell: bash
+      run: |
+        python wordpress/build_plugin.py
     - name: Run tests
       shell: bash
       run: |
