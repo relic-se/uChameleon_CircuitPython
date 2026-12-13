@@ -4,6 +4,7 @@ USB_AUDIO = true  # Analog output will be disabled in lieu of USB audio input wh
 MONO = true
 INPUT_GAIN = 8.0  # dB, 0.0 dB to 47.5 dB in 0.5 dB increments
 OUTPUT_GAIN = 3  # dB, -6 dB to 29 dB in 1 dB increments
+INPUT_IMPEDANCE = 40  # kohm, the resistance between the input jack and the input amplifier: 10, 20 or 40. A lower value gives more gain.
 
 # Remote control over wifi, on boards that have it (Raspberry Pi Pico 2 W). With none of the keys below
 # the pedal makes the network uChameleon_XXXX, where XXXX is the end of the id of the board, and its

@@ -21,6 +21,7 @@ SCHEMA = {
     "PROGRAM": {"type": "choice", "apply": "program"},
     "INPUT_GAIN": {"type": "float", "min": 0.0, "max": 47.5, "step": 0.5, "default": 0.0, "apply": "live"},
     "OUTPUT_GAIN": {"type": "int", "min": -6, "max": 29, "step": 1, "default": 0, "apply": "live"},
+    "INPUT_IMPEDANCE": {"type": "choice", "choices": (10, 20, 40), "default": 40, "apply": "live"},  # kΩ
     "SAMPLE_RATE": {
         "type": "choice",
         "choices": (8000, 11025, 16000, 22050, 32000, 44100, 48000),
@@ -59,6 +60,10 @@ def validate(key: str, value: Any, programs: tuple|list|None = None) -> Any:
             raise ValueError("{} isn't one of the choices".format(key))
         if key == "PROGRAM" and type(value) is not str:
             raise ValueError("{} must be a program".format(key))
+        if choices is not None and type(value) is not str:
+            if type(value) is bool:
+                raise ValueError("{} isn't one of the choices".format(key))
+            value = choices[list(choices).index(value)]  # 40.0 is stored as 40
         return value
 
     if type(value) not in (int, float):  # also rejects bool

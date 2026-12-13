@@ -466,7 +466,12 @@ SPDX-License-Identifier: GPLv3
         </div>
         <input type="range" id="out">
       </div>
-      <p class="hint">The program and the gains change right away.</p>
+      <div id="impbox">
+        <label for="imp">Input impedance</label>
+        <select id="imp"></select>
+        <p class="hint">A lower impedance gives more gain, a higher one loads the guitar less.</p>
+      </div>
+      <p class="hint">The program, the gains and the impedance change right away.</p>
       <h2>Needs a restart</h2>
       <div>
         <label for="rate">Sample rate</label>
@@ -1198,6 +1203,14 @@ SPDX-License-Identifier: GPLv3
         $(gain[2]).textContent = values[gain[1]] + " dB";
       });
 
+      // Firmware from before the setting doesn't have it
+      $("impbox").hidden = !schema.INPUT_IMPEDANCE;
+      $("imp").textContent = "";
+      (schema.INPUT_IMPEDANCE ? schema.INPUT_IMPEDANCE.choices : []).forEach(function (impedance) {
+        option($("imp"), impedance, impedance + " k\u03a9");
+      });
+      $("imp").value = values.INPUT_IMPEDANCE;
+
       $("rate").textContent = "";
       schema.SAMPLE_RATE.choices.forEach(function (rate) {
         option($("rate"), rate, rate + " Hz");
@@ -1258,6 +1271,17 @@ SPDX-License-Identifier: GPLv3
         return;
       }
       waitForPedal("Loading the program…");
+    };
+
+    $("imp").onchange = async function () {
+      var r = await put({INPUT_IMPEDANCE: Number($("imp").value)}, true);
+      if (r.status !== 200) {
+        $("gerr").textContent = failure(r);
+        $("imp").value = S.values.INPUT_IMPEDANCE;
+        return;
+      }
+      S.values.INPUT_IMPEDANCE = Number($("imp").value);
+      $("gerr").textContent = "";
     };
 
     function restartNeeded() {

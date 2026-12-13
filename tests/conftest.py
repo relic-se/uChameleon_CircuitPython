@@ -25,7 +25,7 @@ for name, attributes in {
     "usb_midi": (),
     "adafruit_debouncer": ("Button", "Debouncer"),
     "adafruit_midi": ("MIDI", "MIDIMessage"),
-    "relic_tlv320aic3204": ("TLV320AIC3204", "INPUT_2", "INPUT_3", "IMPEDANCE_40K"),
+    "relic_tlv320aic3204": ("TLV320AIC3204", "INPUT_2", "INPUT_3", "IMPEDANCE_10K", "IMPEDANCE_20K", "IMPEDANCE_40K"),
 }.items():
     module = types.ModuleType(name)
     for attribute in attributes:

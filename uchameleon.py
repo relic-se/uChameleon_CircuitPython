@@ -19,7 +19,7 @@ import usb_midi
 
 from adafruit_debouncer import Button, Debouncer
 from adafruit_midi import MIDI, MIDIMessage
-from relic_tlv320aic3204 import TLV320AIC3204, INPUT_2, INPUT_3, IMPEDANCE_40K
+from relic_tlv320aic3204 import TLV320AIC3204, INPUT_2, INPUT_3, IMPEDANCE_10K, IMPEDANCE_20K, IMPEDANCE_40K
 
 try:
     from typing import Optional, Tuple
@@ -32,6 +32,7 @@ _MUTE_DB = -99.9
 _MAX_INPUT_GAIN = 47.5  # maximum analog gain of the input amplifier of the codec
 _MIN_OUTPUT_GAIN = -6  # dB, range of the gain of the line output of the codec
 _MAX_OUTPUT_GAIN = 29
+_IMPEDANCES = {10: IMPEDANCE_10K, 20: IMPEDANCE_20K, 40: IMPEDANCE_40K}  # kΩ, of the inputs of the codec
 
 def _gain_to_db(gain: float, minimum: float) -> float:
     """Convert a linear gain to decibels. Anything below the minimum is muted."""
@@ -89,6 +90,7 @@ class uChameleon:
         mono: bool|None = None,
         input_gain: float|None = None,
         output_gain: float|None = None,
+        input_impedance: int|None = None,
         mix: float = 0.0,
         level: float = 1.0,
         bypass: bool = True,
@@ -220,9 +222,8 @@ class uChameleon:
 
         # Connect IN1L to Left MICPGA
         input_gain = input_gain if input_gain is not None else float(supervisor.get_setting("INPUT_GAIN", 0.0))  # dB
-        self._codec.connect_left_input(INPUT_2, IMPEDANCE_40K, balanced=True)
-        if not self._mono:
-            self._codec.connect_right_input(INPUT_3, IMPEDANCE_40K, balanced=True)
+        self._input_impedance = None
+        self.input_impedance = input_impedance if input_impedance is not None else supervisor.get_setting("INPUT_IMPEDANCE", 40)  # kΩ
         # The input_gain property is relative to this
         self._base_input_gain = min(max(input_gain, 0.0), _MAX_INPUT_GAIN)
         self._input_gain = None
@@ -443,6 +444,24 @@ class uChameleon:
         self._base_input_gain = min(max(float(value), 0.0), _MAX_INPUT_GAIN)
         self._input_gain = None  # apply it even if the relative gain is the same
         self.input_gain = relative
+
+    @property
+    def input_impedance(self) -> int:
+        """The resistance in kΩ between the input jack and the input amplifier of the codec, which is
+        the INPUT_IMPEDANCE setting until it is changed: 10, 20 or 40. A lower resistance gives more
+        gain (about 6 dB for each halving), a higher one loads the source less. Any other value
+        is taken as 40."""
+        return self._input_impedance
+
+    @input_impedance.setter
+    def input_impedance(self, value: int) -> None:
+        if value not in _IMPEDANCES:
+            value = 40
+        if value != self._input_impedance:
+            self._input_impedance = value
+            self._codec.connect_left_input(INPUT_2, _IMPEDANCES[value], balanced=True)
+            if not self._mono:
+                self._codec.connect_right_input(INPUT_3, _IMPEDANCES[value], balanced=True)
 
     @property
     def output_gain(self) -> int:
