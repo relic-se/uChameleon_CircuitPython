@@ -717,6 +717,12 @@ class Remote:
         def index(request: Request) -> Response:
             return FileResponse(request, "index.html", "/www", headers={"Cache-Control": "no-store"})
 
+        @server.route("/montserrat.woff2", "GET")
+        def font(request: Request) -> Response:
+            # The page asks for it each time that it opens, and the server sends nothing that lets a browser
+            # keep it, so say so
+            return FileResponse(request, "montserrat.woff2", "/www", headers={"Cache-Control": "public, max-age=604800"})
+
         if self._ap:
             # uchameleon.internal is the pedal on its own network, and joining it
             # opens the page as the sign-in page

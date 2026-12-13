@@ -1,10 +1,23 @@
+<!doctype html>
 <!--
 SPDX-FileCopyrightText: Copyright (c) 2026 Cooper Dalrymple (@relic-se)
 SPDX-License-Identifier: GPLv3
 
-Connect page of the &mu;Chameleon. Paste all of this into a "Custom HTML" block of a WordPress page. It has no
-dependencies, and it keeps its styles to the .uc- classes, so it takes the font of the page.
+Connect page of the &mu;Chameleon. It is a page of its own (put this folder on a web server as /connect/), and what
+is between the two EMBED lines is all that a page of a website needs: paste it into a "Custom HTML" block of a
+WordPress page. It has no dependencies, and it keeps its styles to the .uc- classes, so it takes the font of the page.
 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect to your &mu;Chameleon</title>
+<style>
+  body { margin: 0; padding: 24px 16px; background: #000; color: #fff; font: 300 17px/1.4 Montserrat, "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; letter-spacing: -.1px; }
+</style>
+</head>
+<body>
+<!-- EMBED START -->
 <div id="uc-connect" class="uc-find">
   <h2>Connect to your pedal</h2>
   <p>Find a &mu;Chameleon on the wifi network that this phone or computer is on, and open its settings.</p>
@@ -407,3 +420,6 @@ dependencies, and it keeps its styles to the .uc- classes, so it takes the font 
   window.ucConnect = {toml: toml};
 })();
 </script>
+<!-- EMBED END -->
+</body>
+</html>
