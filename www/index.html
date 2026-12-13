@@ -11,34 +11,31 @@ SPDX-License-Identifier: GPLv3
   <!-- Empty until the script draws the logo, so that the browser doesn't ask the pedal for /favicon.ico -->
   <link rel="icon" href="data:,">
   <style>
-    :root {
-      --logo-bg: transparent;
-      --bg: #f6f6f4;
-      --card: #fff;
-      --text: #1d1d1b;
-      --muted: #6b6b66;
-      --line: #dcdcd6;
-      --accent: #185fa5;
-      --on-accent: #fff;
-      --danger: #a32d2d;
-      --warn-bg: #faeeda;
-      --warn: #633806;
+    /* The look of chameleon.dcdalrymple.com. Montserrat is a file of the pedal (www/montserrat.woff2, under the
+       SIL Open Font License, see montserrat-OFL.txt), and without it the page uses the fonts of the device. */
+    @font-face {
+      font-family: Montserrat;
+      font-style: normal;
+      font-weight: 300 600;
+      font-display: swap;
+      src: url(/montserrat.woff2) format("woff2");
     }
 
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --logo-bg: #f3f3ef;
-        --bg: #161615;
-        --card: #212120;
-        --text: #ececea;
-        --muted: #a1a19b;
-        --line: #3a3a37;
-        --accent: #85b7eb;
-        --on-accent: #042c53;
-        --danger: #f09595;
-        --warn-bg: #412402;
-        --warn: #fac775;
-      }
+    :root {
+      color-scheme: dark;
+      --bg: #000;
+      --card: #1b1b1b;
+      --text: #fff;
+      --muted: #cbcbcb;
+      --line: #ffffff33;
+      --accent: #e90e8b;
+      --grad: linear-gradient(135deg, #652f8f 0%, #e90e8b 100%);
+      --on-accent: #fff;
+      --link: #2aabe2;
+      --danger: #ff8a8a;
+      --warn-bg: #f1e94d1f;
+      --warn: #f1e94d;
+      --font: Montserrat, "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
     }
 
     * {
@@ -49,7 +46,8 @@ SPDX-License-Identifier: GPLv3
       margin: 0;
       background: var(--bg);
       color: var(--text);
-      font: 16px/1.5 system-ui, sans-serif;
+      font: 300 16px/1.4 var(--font);
+      letter-spacing: -0.1px;
     }
 
     main {
@@ -65,7 +63,7 @@ SPDX-License-Identifier: GPLv3
       padding: 16px;
       background: var(--card);
       border: 1px solid var(--line);
-      border-radius: 12px;
+      border-radius: 18px;
     }
 
     section[hidden] {
@@ -74,8 +72,8 @@ SPDX-License-Identifier: GPLv3
 
     h1 {
       margin: 0;
-      font-size: 18px;
-      font-weight: 500;
+      font-size: 20px;
+      font-weight: 600;
     }
 
     h2 {
@@ -84,7 +82,7 @@ SPDX-License-Identifier: GPLv3
       border-top: 1px solid var(--line);
       color: var(--muted);
       font-size: 13px;
-      font-weight: 500;
+      font-weight: 600;
     }
 
     label {
@@ -92,6 +90,7 @@ SPDX-License-Identifier: GPLv3
       margin-bottom: 3px;
       color: var(--muted);
       font-size: 13px;
+      font-weight: 500;
     }
 
     input[type=text],
@@ -100,32 +99,55 @@ SPDX-License-Identifier: GPLv3
       width: 100%;
       padding: 8px 10px;
       background: var(--bg);
-      border: 1px solid var(--line);
-      border-radius: 8px;
+      border: 1.5px solid var(--line);
+      border-radius: 12px;
       color: var(--text);
       font: inherit;
       font-size: 15px;
+      font-weight: 400;
+    }
+
+    input[type=text]:focus,
+    input[type=password]:focus,
+    select:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px #e90e8b33;
+      outline: 0;
     }
 
     input[type=range] {
       width: 100%;
+      accent-color: var(--accent);
+    }
+
+    progress {
+      accent-color: var(--accent);
     }
 
     button {
-      padding: 9px 12px;
+      padding: 9px 22px;
       background: transparent;
-      border: 1px solid var(--line);
-      border-radius: 8px;
+      border: 1.5px solid var(--line);
+      border-radius: 9999px;
       color: var(--text);
       cursor: pointer;
       font: inherit;
       font-size: 15px;
+      font-weight: 500;
+    }
+
+    button:hover {
+      border-color: var(--accent);
     }
 
     button.primary {
-      background: var(--accent);
-      border-color: var(--accent);
+      background: var(--grad);
+      border-color: transparent;
       color: var(--on-accent);
+    }
+
+    button.primary:hover {
+      filter: brightness(1.12);
     }
 
     .row {
@@ -149,15 +171,16 @@ SPDX-License-Identifier: GPLv3
     }
 
     .note {
-      padding: 8px 10px;
+      padding: 8px 12px;
       background: var(--warn-bg);
-      border-radius: 8px;
+      border-radius: 12px;
       color: var(--warn);
       font-size: 13px;
     }
 
     a {
-      color: var(--accent);
+      color: var(--link);
+      font-weight: 500;
     }
 
     .menuwrap {
@@ -181,8 +204,8 @@ SPDX-License-Identifier: GPLv3
       padding: 4px;
       background: var(--card);
       border: 1px solid var(--line);
-      border-radius: 10px;
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+      border-radius: 18px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
     }
 
     .menu[hidden] {
@@ -191,6 +214,7 @@ SPDX-License-Identifier: GPLv3
 
     .menu button {
       border: 0;
+      border-radius: 12px;
       text-align: left;
     }
 
@@ -209,11 +233,8 @@ SPDX-License-Identifier: GPLv3
       text-align: center;
     }
 
-    /* The logo has black lines, so it sits on a light tile in the dark theme */
     .logo {
       flex: none;
-      background: var(--logo-bg);
-      border-radius: 18%;
     }
 
     .logo.big {
@@ -221,13 +242,11 @@ SPDX-License-Identifier: GPLv3
       width: 120px;
       height: 136px;
       margin: 0 auto 10px;
-      padding: 8px;
     }
 
     .logo.small {
       width: 30px;
       height: 34px;
-      padding: 3px;
     }
 
     .brand {
@@ -236,13 +255,8 @@ SPDX-License-Identifier: GPLv3
       gap: 10px;
     }
 
-    .brand h1,
     h1.name {
-      font-style: italic;
-    }
-
-    h1.name {
-      font-size: 26px;
+      font-size: 28px;
     }
 
     /* The drawing of the pedal */

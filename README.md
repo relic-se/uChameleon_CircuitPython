@@ -21,6 +21,16 @@ To use it, flash the board with the `raspberry_pi_pico2_w` build of CircuitPytho
 
 If the pedal joins your own wifi network, `uchameleon.internal` doesn't exist there, because the pedal's own network answers it. The pedal is at `http://uchameleon-XXXX.local` instead, which works on most phones and computers, and it tells your router the name `uchameleon-XXXX`, so the router may show and resolve it too. The page says which name to open before the pedal restarts. The wifi form also has an optional fixed address, such as `192.168.1.50`: the pedal takes it instead of the one that the router chooses, so you know the address before the restart. Choose one that no other device has, outside the range that your router hands out. Set `REMOTE_IP` in `settings.toml` to do the same by hand. The name can be changed too, in the "Pedal name" field (`REMOTE_NAME` in `settings.toml`): `stage-left` makes the pedal `http://stage-left.local`, which helps when you have more than one. Empty keeps `uchameleon-XXXX`.
 
+### Finding the pedal: the Connect page
+
+`connect/uchameleon-connect.html` is a page for a website: paste it into a "Custom HTML" block of a WordPress page (it has no dependencies, and it takes the font of the page).
+
+- **Look on my network.** A page on https can ask a device of your own network only if the browser lets it, which Chrome and Edge do after asking the person once (Local Network Access). The page asks the addresses that homes use for `/api/hello`, which the pedal answers to any page (and nothing else), and lists the pedals that answer, each with an Open button. Nothing is registered anywhere. Safari, Firefox and every browser on an iPhone don't allow this yet, and the page says so and points to `http://uchameleon-XXXX.local`.
+- **Set up with USB.** In Chrome or Edge on a computer, choose the pedal's `CIRCUITPY` drive and the page writes `settings.toml` (wifi, pedal password, optional name and fixed address), restarts the pedal over its serial port and reads the address that the pedal prints (`uChameleon remote: {...}`), so it can open it for you. Having the drive in hand takes the place of the footswitch.
+- A new pedal on its own network: `http://uchameleon.internal`.
+
+The page of the pedal uses the look of the website (Montserrat in `www/montserrat.woff2`, a Latin subset of the weights 300 to 600 of the font under the SIL Open Font License, see `www/montserrat-OFL.txt`). Without the file it falls back to the fonts of the device.
+
 The page changes the program, the input and output gain, the sample rate, mono and USB audio, and the wifi settings. The program and the gains apply right away. The rest are written to `settings.toml` and apply when the pedal restarts, which the page does for you. Set `REMOTE = false` in `settings.toml` to turn wifi off.
 
 ### What protects it

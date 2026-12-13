@@ -618,6 +618,14 @@ def dns_answer(query: bytes, ip: bytes, names: tuple = NAMES + PORTAL_NAMES) -> 
     return reply
 
 
+HELLO_HEADERS = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET",
+    "Access-Control-Allow-Private-Network": "true",
+    "Access-Control-Max-Age": "600",
+}
+
+
 class Dns:
     """Answers the DNS questions of the clients of the pedal's own network."""
 
@@ -668,6 +676,13 @@ class Remote:
         server = Server(socketpool.SocketPool(wifi.radio), "/www", debug=False)
 
         def respond(request: Request) -> Response:
+            # Any page may ask who the pedal is, so that a web page can find it on the network. Nothing
+            # else is shared, as that is all the hello says
+            headers = {"Cache-Control": "no-store"}
+            if request.path == "/api/hello":
+                headers.update(HELLO_HEADERS)
+                if request.method == "OPTIONS":
+                    return Response(request, "", status=(204, "No Content"), headers=headers)
             try:
                 status, data = self.api.handle(
                     request.method,
@@ -682,11 +697,11 @@ class Remote:
                 request,
                 data,
                 status=(status, STATUS_TEXT.get(status, "Error")),
-                headers={"Cache-Control": "no-store"},
+                headers=headers,
             )
 
         for path, methods in (
-            ("/api/hello", "GET"),
+            ("/api/hello", ["GET", "OPTIONS"]),
             ("/api/setup", ["GET", "POST", "DELETE"]),
             ("/api/settings", ["GET", "PUT"]),
             ("/api/remote", "PUT"),
@@ -718,6 +733,10 @@ class Remote:
         server.socket_timeout = 0.5  # seconds a request may take to arrive, as it holds up the program
         server.start(host, PORT)
         self._server = server
+        # The setup page reads this from the USB serial port to open the pedal, and so can a person
+        print("uChameleon remote: " + json.dumps({
+            "ip": host, "name": self._host() + ".local", "mode": "ap" if self._ap else "wifi",
+        }))
         return True
 
     def _host(self) -> str:

@@ -1,0 +1,409 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 Cooper Dalrymple (@relic-se)
+SPDX-License-Identifier: GPLv3
+
+Connect page of the &mu;Chameleon. Paste all of this into a "Custom HTML" block of a WordPress page. It has no
+dependencies, and it keeps its styles to the .uc- classes, so it takes the font of the page.
+-->
+<div id="uc-connect" class="uc-find">
+  <h2>Connect to your pedal</h2>
+  <p>Find a &mu;Chameleon on the wifi network that this phone or computer is on, and open its settings.</p>
+
+  <div class="uc-card" id="uc-look">
+    <h3>Look on my network</h3>
+    <div class="uc-sub">The pedal has to be on and joined to your wifi. Your browser asks once if this page may look at the
+      devices on your network. Nothing is sent to anyone, as the page only asks the devices that are there.</div>
+    <div id="uc-status" class="uc-status" hidden><span class="uc-spin"></span><span id="uc-statustext">Looking&hellip;</span></div>
+    <div id="uc-list"></div>
+    <p id="uc-none" class="uc-help" hidden></p>
+    <button type="button" class="uc-btn" id="uc-go">Look for my pedal</button>
+  </div>
+
+  <div class="uc-card" id="uc-usb" hidden>
+    <h3>Set up with USB</h3>
+    <div class="uc-sub">Plug the pedal into this computer, then choose its <b>CIRCUITPY</b> drive. This page writes your wifi
+      to the pedal, which is also how the pedal knows that you have it in your hands, and then shows where to open it.</div>
+    <div id="uc-usbform" hidden>
+      <label for="uc-ssid">Wifi name</label>
+      <input type="text" id="uc-ssid" autocomplete="off" autocapitalize="none" spellcheck="false">
+      <label for="uc-wpw">Wifi password</label>
+      <input type="password" id="uc-wpw" autocomplete="off">
+      <label for="uc-pw">Pedal password</label>
+      <input type="password" id="uc-pw" autocomplete="new-password">
+      <p class="uc-hint">8 characters or more. It unlocks the pedal's page.</p>
+      <label for="uc-name">Pedal name (optional)</label>
+      <input type="text" id="uc-name" autocomplete="off" autocapitalize="none" spellcheck="false">
+      <label for="uc-ip">Fixed address (optional)</label>
+      <input type="text" id="uc-ip" placeholder="192.168.1.50" autocomplete="off" inputmode="decimal">
+      <p class="uc-err" id="uc-err"></p>
+      <button type="button" class="uc-btn" id="uc-save">Save to the pedal</button>
+    </div>
+    <button type="button" class="uc-btn uc-ghost" id="uc-drive">Choose the CIRCUITPY drive</button>
+    <div id="uc-usbstatus" class="uc-status" hidden><span class="uc-spin"></span><span id="uc-usbtext"></span></div>
+    <div id="uc-usbfound"></div>
+  </div>
+
+  <div class="uc-card">
+    <h3>A new pedal, or not on your wifi yet</h3>
+    <div class="uc-sub">A new pedal makes its own network. Join <span class="uc-mono">uChameleon_XXXX</span> (XXXX is on the
+      pedal's id), then open:</div>
+    <a class="uc-btn uc-ghost" href="http://uchameleon.internal/">http://uchameleon.internal</a>
+  </div>
+</div>
+
+<style>
+  .uc-find { max-width: 560px; margin: 0 auto; padding: 8px 0 24px; color: inherit; }
+  .uc-find h2 { margin: 0 0 6px; }
+  .uc-find p { margin: 0 0 16px; opacity: .8; }
+  .uc-card { background: #1b1b1b; color: #fff; border: 1px solid #ffffff33; border-radius: 18px; padding: 20px; margin-top: 14px; }
+  .uc-card h3 { margin: 0 0 4px; font-size: 18px; font-weight: 600; color: #fff; }
+  .uc-sub { font-size: 14px; color: #cbcbcb; margin-bottom: 14px; }
+  .uc-card label { display: block; font-size: 13px; font-weight: 500; color: #cbcbcb; margin: 12px 0 5px; }
+  .uc-card input { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; color: #fff; background: #000; border: 1.5px solid #ffffff33; border-radius: 12px; padding: 10px 14px; }
+  .uc-card input:focus { outline: 0; border-color: #e90e8b; box-shadow: 0 0 0 3px #e90e8b33; }
+  .uc-btn { font: inherit; font-weight: 500; font-size: 16px; color: #fff; background: linear-gradient(135deg, #652f8f 0%, #e90e8b 100%); border: 0; border-radius: 9999px; padding: 9.6px 25.6px; cursor: pointer; text-decoration: none; display: inline-block; margin-top: 6px; }
+  .uc-btn:hover { filter: brightness(1.12); }
+  .uc-btn[disabled] { opacity: .5; cursor: default; filter: none; }
+  .uc-btn.uc-ghost { background: transparent; border: 1.5px solid #ffffff33; }
+  .uc-btn.uc-ghost:hover { border-color: #e90e8b; filter: none; }
+  .uc-btn.uc-small { font-size: 14px; padding: 6px 16px; margin: 0; }
+  .uc-status { display: flex; align-items: center; gap: 12px; color: #cbcbcb; margin: 4px 0 12px; font-size: 14px; }
+  .uc-spin { width: 18px; height: 18px; border: 3px solid #ffffff33; border-top-color: #e90e8b; border-radius: 50%; animation: uc-spin 1s linear infinite; flex: none; }
+  @keyframes uc-spin { to { transform: rotate(360deg); } }
+  .uc-found { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid #ffffff33; }
+  .uc-found:first-child { border-top: 0; }
+  .uc-led { width: 12px; height: 12px; border-radius: 50%; background: #f1e94d; box-shadow: 0 0 10px #f1e94d; flex: none; }
+  .uc-info { flex: 1; min-width: 0; }
+  .uc-info b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+  .uc-info span, .uc-mono { font-size: 13px; color: #cbcbcb; font-family: "Fira Code", ui-monospace, Consolas, monospace; }
+  .uc-help, .uc-hint { font-size: 13px; color: #cbcbcb; margin: 8px 0 0; opacity: 1; }
+  .uc-err { min-height: 18px; margin: 8px 0 0; color: #ff8a8a; font-size: 13px; }
+</style>
+
+<script>
+(function () {
+  "use strict";
+
+  var $ = function (id) { return document.getElementById(id); };
+  var KEY = "uchameleon.found";
+
+  // ---- Looking on the network -------------------------------------------------------------------------
+  // The pedal answers /api/hello to any page. A page on https can only ask a device of the local network
+  // if the browser has let it (Chrome and Edge ask the person once), so the questions go to the addresses
+  // that homes use most, a few at a time.
+
+  var NETWORKS = ["192.168.1", "192.168.0", "192.168.2", "192.168.86", "192.168.8", "192.168.10", "192.168.50",
+    "192.168.100", "192.168.178", "192.168.68", "10.0.0", "10.0.1", "10.1.1", "10.10.1", "172.16.0"];
+  var WAIT = 1000;  // ms to wait for a device
+  var AT_ONCE = 64;
+
+  var found = {};
+  var scanning = false;
+
+  function show(pedal) {
+    if (found[pedal.ip]) return;
+    found[pedal.ip] = pedal;
+    var row = document.createElement("div");
+    row.className = "uc-found";
+    var led = document.createElement("span");
+    led.className = "uc-led";
+    var info = document.createElement("div");
+    info.className = "uc-info";
+    var name = document.createElement("b");
+    name.textContent = pedal.name.replace(/\.local$/, "");
+    var detail = document.createElement("span");
+    detail.textContent = pedal.ip;
+    info.appendChild(name);
+    info.appendChild(detail);
+    var open = document.createElement("a");
+    open.className = "uc-btn uc-small";
+    open.textContent = "Open";
+    open.href = "http://" + pedal.ip + "/";
+    row.appendChild(led);
+    row.appendChild(info);
+    row.appendChild(open);
+    $("uc-list").appendChild(row);
+    try {
+      localStorage.setItem(KEY, pedal.ip);
+    } catch (e) {}
+  }
+
+  function probe(ip) {
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, WAIT);
+    var started = Date.now();
+    return fetch("http://" + ip + "/api/hello", {
+      cache: "no-store",
+      signal: controller.signal,
+      targetAddressSpace: "local"
+    }).then(function (r) {
+      return r.json();
+    }).then(function (data) {
+      clearTimeout(timer);
+      if (data && typeof data.id === "string" && typeof data.nonce === "string") {
+        show({ip: ip, id: data.id, name: data.name || ("uchameleon-" + data.id.toLowerCase() + ".local")});
+      }
+      return "ok";
+    }).catch(function (e) {
+      clearTimeout(timer);
+      // A page that the browser doesn't let ask fails at once, a device that isn't there takes the whole wait
+      return Date.now() - started < 60 ? "blocked" : "nothing";
+    });
+  }
+
+  // Asks the addresses of one network, a few at a time. Resolves with "blocked" if the browser doesn't let the page ask
+  function sweep(addresses, step) {
+    return new Promise(function (resolve) {
+      var next = 0, done = 0, blocked = 0, total = addresses.length;
+      function more() {
+        while (next < total && next - done < AT_ONCE) {
+          (function (ip) {
+            next++;
+            probe(ip).then(function (result) {
+              done++;
+              if (result === "blocked") blocked++;
+              step(ip);
+              if (done === total) {
+                resolve(blocked > total / 2 ? "blocked" : "done");
+              } else {
+                more();
+              }
+            });
+          })(addresses[next]);
+        }
+      }
+      more();
+    });
+  }
+
+  // The address that worked last time goes first, and the search ends with the network that has a pedal
+  async function look(step) {
+    var last = null;
+    try {
+      last = localStorage.getItem(KEY);
+    } catch (e) {}
+    var nets = NETWORKS.slice();
+    if (last) {
+      var home = last.split(".").slice(0, 3).join(".");
+      nets = [home].concat(nets.filter(function (n) { return n !== home; }));
+      await probe(last);
+    }
+    var result = "done";
+    for (var n = 0; n < nets.length && !Object.keys(found).length; n++) {
+      var list = [];
+      for (var i = 1; i < 255; i++) list.push(nets[n] + "." + i);
+      result = await sweep(list, step);
+      if (result === "blocked") break;
+    }
+    return result;
+  }
+
+  $("uc-go").onclick = function () {
+    if (scanning) return;
+    scanning = true;
+    found = {};
+    $("uc-list").textContent = "";
+    $("uc-none").hidden = true;
+    $("uc-go").disabled = true;
+    $("uc-status").hidden = false;
+    look(function (ip) {
+      $("uc-statustext").textContent = "Looking\u2026 " + ip;
+    }).then(function (result) {
+      scanning = false;
+      $("uc-go").disabled = false;
+      $("uc-go").textContent = "Look again";
+      $("uc-status").hidden = true;
+      if (Object.keys(found).length) return;
+      var none = $("uc-none");
+      none.hidden = false;
+      none.textContent = result === "blocked"
+        ? "This browser doesn't let a web page look at your network. Use Chrome or Edge on a computer or an Android phone, or open " +
+          "http://uchameleon-XXXX.local (XXXX is the end of the id of your pedal) on the wifi network of the pedal."
+        : "No pedal answered. Check that it is on and joined to this wifi network, and that this device is on the same network. " +
+          "If its page says a fixed address, open that address.";
+    });
+  };
+
+  // ---- Setting up with USB ----------------------------------------------------------------------------
+  // Chrome and Edge on a computer can write to the CIRCUITPY drive that the pedal makes, and read what the pedal
+  // says on its serial port, so that is enough to set up a pedal and to find out where it is.
+
+  var drive = null;
+  var pedalId = "";
+
+  if (window.showDirectoryPicker) {
+    $("uc-usb").hidden = false;
+  }
+
+  // Sets the keys of settings.toml, replacing a line that has one and adding the rest at the end. None removes it.
+  function toml(text, values) {
+    var lines = text.replace(/\r\n/g, "\n").split("\n");
+    Object.keys(values).forEach(function (key) {
+      var value = values[key];
+      var line = value === null ? null : key + " = \"" + String(value).replace(/\\/g, "\\\\").replace(/"/g, "\\\"") + "\"";
+      var pattern = new RegExp("^\\s*" + key + "\\s*=");
+      var at = -1;
+      lines.forEach(function (l, i) { if (at < 0 && pattern.test(l)) at = i; });
+      if (at >= 0) {
+        if (line === null) lines.splice(at, 1); else lines[at] = line;
+      } else if (line !== null) {
+        while (lines.length && lines[lines.length - 1] === "") lines.pop();
+        lines.push(line, "");
+      }
+    });
+    return lines.join("\n");
+  }
+
+  async function readText(dir, name) {
+    try {
+      var handle = await dir.getFileHandle(name);
+      return await (await handle.getFile()).text();
+    } catch (e) {
+      return null;
+    }
+  }
+
+  $("uc-drive").onclick = async function () {
+    $("uc-err").textContent = "";
+    try {
+      drive = await window.showDirectoryPicker({mode: "readwrite"});
+    } catch (e) {
+      return;  // closed
+    }
+    var info = await readText(drive, "boot_out.txt");
+    if (info === null || (await readText(drive, "remote.py")) === null) {
+      drive = null;
+      $("uc-err").textContent = "That isn't the pedal's drive. Choose the drive called CIRCUITPY.";
+      $("uc-usbform").hidden = false;
+      return;
+    }
+    var uid = /UID:\s*([0-9A-Fa-f]+)/.exec(info);
+    pedalId = uid ? uid[1].slice(-4).toLowerCase() : "";
+    $("uc-name").placeholder = "uchameleon-" + (pedalId || "xxxx");
+    $("uc-usbform").hidden = false;
+    $("uc-drive").hidden = true;
+  };
+
+  $("uc-save").onclick = async function () {
+    var err = $("uc-err");
+    err.textContent = "";
+    var pw = $("uc-pw").value;
+    var ssid = $("uc-ssid").value.trim();
+    var name = $("uc-name").value.trim().toLowerCase().replace(/\.local$/, "");
+    var ip = $("uc-ip").value.trim();
+    if (!drive) { err.textContent = "Choose the drive of the pedal first."; return; }
+    if (!ssid) { err.textContent = "Enter the name of your wifi."; return; }
+    if (pw.length < 8) { err.textContent = "The pedal password needs 8 characters or more."; return; }
+    if (name && !/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(name)) {
+      err.textContent = "The pedal name can only have letters, numbers and hyphens.";
+      return;
+    }
+    if (ip && !/^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$/.test(ip)) {
+      err.textContent = "The fixed address has to be four numbers like 192.168.1.50.";
+      return;
+    }
+    try {
+      var current = (await readText(drive, "settings.toml")) || "";
+      var text = toml(current, {
+        CIRCUITPY_WIFI_SSID: ssid,
+        CIRCUITPY_WIFI_PASSWORD: $("uc-wpw").value,
+        REMOTE_PASSWORD: pw,
+        REMOTE_NAME: name || null,
+        REMOTE_IP: ip || null
+      });
+      var handle = await drive.getFileHandle("settings.toml", {create: true});
+      var stream = await handle.createWritable();
+      await stream.write(text);
+      await stream.close();
+    } catch (e) {
+      err.textContent = "Couldn't write to the drive: " + (e && e.message ? e.message : e);
+      return;
+    }
+    $("uc-usbform").hidden = true;
+    watch(name || ("uchameleon-" + pedalId));
+  };
+
+  // Reads the serial port of the pedal until it says where it is
+  async function watch(name) {
+    var status = $("uc-usbstatus");
+    status.hidden = false;
+    var text = $("uc-usbtext");
+    if (!navigator.serial) {
+      status.hidden = true;
+      done({name: name + ".local", ip: ""});
+      return;
+    }
+    text.textContent = "Saved. Choose the pedal's serial port to see where it is. (It may be listed as a USB serial device.)";
+    var port;
+    try {
+      port = await navigator.serial.requestPort();
+      await port.open({baudRate: 115200});
+    } catch (e) {
+      status.hidden = true;
+      done({name: name + ".local", ip: ""});
+      return;
+    }
+    text.textContent = "Restarting the pedal and waiting for it to join your wifi\u2026";
+    var writer = port.writable.getWriter();
+    var enc = new TextEncoder();
+    await writer.write(enc.encode("\x03"));  // stop what runs
+    await new Promise(function (r) { setTimeout(r, 400); });
+    await writer.write(enc.encode("\x04"));  // and run it again with the new settings
+    writer.releaseLock();
+    var reader = port.readable.getReader();
+    var dec = new TextDecoder();
+    var buffer = "";
+    var until = Date.now() + 60000;
+    var result = null;
+    while (Date.now() < until && !result) {
+      var read = await Promise.race([reader.read(), new Promise(function (r) { setTimeout(function () { r(null); }, 2000); })]);
+      if (read && read.done) break;
+      if (read && read.value) buffer += dec.decode(read.value);
+      var m = /uChameleon remote: (\{[^\n]*\})/.exec(buffer);
+      if (m) {
+        try { result = JSON.parse(m[1]); } catch (e) {}
+      }
+    }
+    try {
+      reader.releaseLock();
+      await port.close();
+    } catch (e) {}
+    status.hidden = true;
+    done(result || {name: name + ".local", ip: ""}, !result);
+  }
+
+  function done(pedal, unknown) {
+    var box = $("uc-usbfound");
+    box.textContent = "";
+    var row = document.createElement("div");
+    row.className = "uc-found";
+    var led = document.createElement("span");
+    led.className = "uc-led";
+    var info = document.createElement("div");
+    info.className = "uc-info";
+    var name = document.createElement("b");
+    name.textContent = pedal.name.replace(/\.local$/, "");
+    var detail = document.createElement("span");
+    detail.textContent = pedal.mode === "ap" ? "The pedal's own network: join it first" : (pedal.ip || pedal.name);
+    info.appendChild(name);
+    info.appendChild(detail);
+    var open = document.createElement("a");
+    open.className = "uc-btn uc-small";
+    open.textContent = "Open";
+    open.href = pedal.mode === "ap" ? "http://uchameleon.internal/" : "http://" + (pedal.ip || pedal.name) + "/";
+    row.appendChild(led);
+    row.appendChild(info);
+    row.appendChild(open);
+    box.appendChild(row);
+    if (unknown) {
+      var p = document.createElement("p");
+      p.className = "uc-help";
+      p.textContent = "The pedal didn't say where it is yet. Give it a moment to join your wifi, then open this.";
+      box.appendChild(p);
+    }
+  }
+
+  // For the tests of the page
+  window.ucConnect = {toml: toml};
+})();
+</script>
