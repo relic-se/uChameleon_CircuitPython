@@ -30,6 +30,14 @@ if not pin_btn1.value:
     microcontroller.on_next_reset(microcontroller.RunMode.UF2)
     microcontroller.reset()
 
+# Put a downloaded update in place, or take one back that doesn't start. This has to be done before the
+# drive is mounted for the computer, and can't stop the boot.
+try:
+    import updater
+    updater.boot()
+except Exception:
+    pass
+
 # Rename device
 supervisor.set_usb_identification(
     manufacturer="relic-se",

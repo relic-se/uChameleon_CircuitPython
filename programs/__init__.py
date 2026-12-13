@@ -9,6 +9,7 @@ import sys
 import time
 
 import settings
+import updater
 from uchameleon import uChameleon
 
 KEY = "PROGRAM"
@@ -150,7 +151,7 @@ def load(program: str|None = None, save: bool = True) -> None:
     supervisor.set_next_code_file(
         filename="/".join((DIR, program)),
         reload_on_success=False,
-        reload_on_error=False,
+        reload_on_error=updater.on_trial(),  # code.py then sees the error and takes the update back
         sticky_on_success=False,
         sticky_on_error=False,
         sticky_on_reload=False,
@@ -179,6 +180,19 @@ def _update_remote(device: uChameleon) -> None:
         except Exception:
             pass
 
+_trial_check = None  # when the files of an update are kept, if they are on trial
+def _update_trial() -> None:
+    """Keeps the files of an update once the pedal has run well for a while, which frees the backup."""
+    global _trial_check
+    now = time.monotonic()
+    if _trial_check is None:
+        _trial_check = now + updater.HEALTHY
+    elif _trial_check is not False and now >= _trial_check:
+        try:
+            _trial_check = False if not updater.on_trial() or updater.confirm() else now + updater.HEALTHY
+        except Exception:
+            _trial_check = now + updater.HEALTHY  # the drive is in use, try again
+
 _first_update = True
 _armed = False
 _left_long_press = False
@@ -198,6 +212,7 @@ def update(device: uChameleon) -> None:
     # Before the footswitches are looked at, as the one that confirms the setup of the remote control
     # restarts the pedal and must not be taken for anything else
     _update_remote(device)
+    _update_trial()
 
     if not _armed:
         # The footswitches are usually still held from the long press that loaded this program. A

@@ -258,6 +258,7 @@ class uChameleon:
             self._codec.right_line_output_enabled = True
         self._output_gain = None
         self.output_gain = output_gain
+        self._muted = False
         self._codec.left_line_output_muted = False
         if not self._mono:
             self._codec.right_line_output_muted = False
@@ -458,6 +459,22 @@ class uChameleon:
             self._codec.left_line_output_gain = value  # dB
             if not self._mono:
                 self._codec.right_line_output_gain = value  # dB
+
+    @property
+    def muted(self) -> bool:
+        """Whether the line output is silent. The remote control does this while the flash is written,
+        which holds up the program for a moment, so that the audio doesn't stutter. It doesn't change
+        the audio that is sent over USB."""
+        return self._muted
+
+    @muted.setter
+    def muted(self, value: bool) -> None:
+        value = bool(value)
+        if value != self._muted:
+            self._muted = value
+            self._codec.left_line_output_muted = value
+            if not self._mono:
+                self._codec.right_line_output_muted = value
 
     @property
     def codec(self) -> TLV320AIC3204:

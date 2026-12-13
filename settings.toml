@@ -15,3 +15,5 @@ OUTPUT_GAIN = 3  # dB, -6 dB to 29 dB in 1 dB increments
 # REMOTE_AP_PASSWORD = "uchameleon_XXXX"  # the password of that network, 8 to 63 characters
 # CIRCUITPY_WIFI_SSID = ""  # join this wifi network instead of making one
 # CIRCUITPY_WIFI_PASSWORD = ""
+# REMOTE_IP = ""  # the address of the pedal on that wifi network, if the router shouldn't choose it
+# REMOTE_NAME = "uchameleon-XXXX"  # the name of the pedal on a network, as name.local
