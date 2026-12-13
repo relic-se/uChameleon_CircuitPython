@@ -33,7 +33,7 @@ For WordPress there is also a plugin, μChameleon Connect: `python wordpress/bui
 
 The page of the pedal uses the look of the website (Montserrat in `www/montserrat.woff2`, a Latin subset of the weights 300 to 600 of the font under the SIL Open Font License, see `www/montserrat-OFL.txt`). Without the file it falls back to the fonts of the device.
 
-The page changes the program, the input and output gain, the sample rate, mono and USB audio, and the wifi settings. The program and the gains apply right away. The rest are written to `settings.toml` and apply when the pedal restarts, which the page does for you. Set `REMOTE = false` in `settings.toml` to turn wifi off.
+The page changes the program, the input and output gain, the input impedance (10, 20 or 40 kΩ, `INPUT_IMPEDANCE` in `settings.toml`), the sample rate, mono and USB audio, and the wifi settings. The program, the gains and the impedance apply right away. The rest are written to `settings.toml` and apply when the pedal restarts, which the page does for you. Set `REMOTE = false` in `settings.toml` to turn wifi off.
 
 ### What protects it
 

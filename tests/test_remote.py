@@ -40,6 +40,7 @@ class Device:
     def __init__(self):
         self.base_input_gain = 8.0
         self.output_gain = 3
+        self.input_impedance = 40
         self.muted = False
         self.left_button = Button()
         self.held = None
@@ -467,11 +468,13 @@ def test_the_settings_describe_each_program(client):
 
 def test_the_settings_are_what_the_pedal_does(pedal, client):
     pedal.device.base_input_gain = 12.5  # changed without saving
+    pedal.device.input_impedance = 20
     status, data = client.request("GET", "/api/settings")
     assert data["values"] == {
         "PROGRAM": "distortion.py",
         "INPUT_GAIN": 12.5,
         "OUTPUT_GAIN": 3,
+        "INPUT_IMPEDANCE": 20,
         "SAMPLE_RATE": 44100,
         "MONO": True,
         "USB_AUDIO": True,
@@ -488,6 +491,13 @@ def test_the_gains_are_heard_before_they_are_saved(pedal, client):
     status, data = client.request("PUT", "/api/settings", {"values": {"INPUT_GAIN": 20, "OUTPUT_GAIN": 10}})
     assert (status, data) == (200, {"saved": True, "restart": []})
     assert pedal.saves == [{"INPUT_GAIN": 20.0, "OUTPUT_GAIN": 10}]
+
+
+def test_the_input_impedance_is_heard_and_saved(pedal, client):
+    status, data = client.request("PUT", "/api/settings", {"values": {"INPUT_IMPEDANCE": 10}})
+    assert (status, data) == (200, {"saved": True, "restart": []})
+    assert pedal.device.input_impedance == 10
+    assert pedal.saves == [{"INPUT_IMPEDANCE": 10}]
 
 
 def test_settings_that_need_a_restart_say_so(pedal, client):
@@ -520,6 +530,7 @@ def test_the_program_that_is_running_is_not_loaded_again(pedal, client):
     {"PROGRAM": "boot.py"},
     {"INPUT_GAIN": 100},
     {"OUTPUT_GAIN": "loud"},
+    {"INPUT_IMPEDANCE": 30},
     {"REMOTE_PASSWORD": "changed"},  # only the remote access screen changes that
     {"CIRCUITPY_WEB_API_PASSWORD": "open"},
     {},

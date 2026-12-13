@@ -468,6 +468,7 @@ class Api:
         # What is heard, which isn't the file when a gain was changed without saving it
         values["INPUT_GAIN"] = self.device.base_input_gain
         values["OUTPUT_GAIN"] = self.device.output_gain
+        values["INPUT_IMPEDANCE"] = self.device.input_impedance
         return {
             "values": values,
             "schema": settings.describe(programs),
@@ -514,6 +515,8 @@ class Api:
         values = {key: settings.validate(key, value, programs) for key, value in values.items()}
 
         # Gains are heard as soon as they are changed, and saved when the player lets go of the slider
+        if "INPUT_IMPEDANCE" in values:
+            self.device.input_impedance = values["INPUT_IMPEDANCE"]
         if "INPUT_GAIN" in values:
             self.device.base_input_gain = values["INPUT_GAIN"]
         if "OUTPUT_GAIN" in values:
