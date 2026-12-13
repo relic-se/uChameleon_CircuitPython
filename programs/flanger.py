@@ -2,6 +2,16 @@
 #
 # SPDX-License-Identifier: GPLv3
 
+"""Flanger
+
+Flanger with high or low feedback, an inverted mode and an infinite hold.
+
+knobs: DELAY, DEPTH, RATE
+left switch: FEEDBACK, LO, HI
+right switch: INVERT, OFF, ON
+footswitches: INFINITE, BYPASS
+"""
+
 from audiodelays import Flanger
 
 from uchameleon import uChameleon

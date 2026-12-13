@@ -2,6 +2,16 @@
 #
 # SPDX-License-Identifier: GPLv3
 
+"""Multi
+
+A phaser, a distortion and an echo together, each mixed in by its own knob.
+
+knobs: PHASER, DRIVE, ECHO
+left switch: STAGES, 6, 12
+right switch: FILTER, OFF, ON
+footswitches: INFINITE, BYPASS
+"""
+
 from audiodelays import Echo
 from audiofilters import Distortion, DistortionMode, Phaser, Filter
 from synthio import LFO, Biquad, FilterMode

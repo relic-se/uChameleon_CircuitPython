@@ -2,6 +2,16 @@
 #
 # SPDX-License-Identifier: GPLv3
 
+"""Stutter
+
+Chops the sound up with a rhythmic pattern.
+
+knobs: RATE, PATTERN, DEPTH
+knob steps: 8
+modes: SPEED x2, SPEED x4, SPEED /2, SPEED /4
+footswitches: MOD, BYPASS
+"""
+
 from audiomixer import Mixer
 import synthio
 import ulab.numpy as np

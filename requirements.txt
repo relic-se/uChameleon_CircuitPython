@@ -1,4 +1,5 @@
 adafruit_debouncer
+adafruit_httpserver
 adafruit_midi
 adafruit_wave
 relic_audiodetect

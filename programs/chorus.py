@@ -2,6 +2,16 @@
 #
 # SPDX-License-Identifier: GPLv3
 
+"""Chorus
+
+Chorus with two or four voices and an optional filter.
+
+knobs: MIX, RATE, DEPTH
+left switch: FILTER, OFF, ON
+right switch: VOICES, 2, 4
+footswitches: FAST, BYPASS
+"""
+
 from audiodelays import Chorus
 from audiofilters import Filter
 from synthio import LFO, Biquad, FilterMode

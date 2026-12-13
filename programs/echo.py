@@ -2,6 +2,16 @@
 #
 # SPDX-License-Identifier: GPLv3
 
+"""Echo
+
+Tape echo with tap tempo, an infinite hold, an optional filter and delay wobble.
+
+knobs: MIX, DECAY, TIME
+left switch: FILTER, OFF, ON
+right switch: LFO, OFF, ON
+footswitches: TAP / INFINITE, BYPASS
+"""
+
 from audiodelays import Echo
 import synthio
 import time

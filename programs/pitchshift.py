@@ -2,6 +2,16 @@
 #
 # SPDX-License-Identifier: GPLv3
 
+"""Pitch shift
+
+Shifts the pitch up or down by an octave, or by two octaves, smoothly or in semitones.
+
+knobs: MIX, LEVEL, TUNE
+left switch: CHROMATIC, OFF, ON
+right switch: RANGE, x1, x2
+footswitches: FREEZE, BYPASS
+"""
+
 from audiodelays import PitchShift
 
 from uchameleon import uChameleon

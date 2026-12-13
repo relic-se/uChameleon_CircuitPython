@@ -2,6 +2,15 @@
 #
 # SPDX-License-Identifier: GPLv3
 
+"""Phaser
+
+Phaser with 8 to 32 stages and tap tempo.
+
+knobs: RATE, DEPTH, FEEDBACK
+modes: 8 STAGES, 16 STAGES, 24 STAGES, 32 STAGES
+footswitches: TAP, BYPASS
+"""
+
 from audiofilters import Phaser
 import synthio
 import time

@@ -30,6 +30,8 @@ _MIN_WET_DB = -63.5  # minimum digital volume of the DAC
 _MIN_DRY_DB = -30.1  # minimum analog volume of the input passthrough
 _MUTE_DB = -99.9
 _MAX_INPUT_GAIN = 47.5  # maximum analog gain of the input amplifier of the codec
+_MIN_OUTPUT_GAIN = -6  # dB, range of the gain of the line output of the codec
+_MAX_OUTPUT_GAIN = 29
 
 def _gain_to_db(gain: float, minimum: float) -> float:
     """Convert a linear gain to decibels. Anything below the minimum is muted."""
@@ -129,6 +131,7 @@ class uChameleon:
             self._stemma = None
 
         # Setup Controls
+        self._leds_held = False
         self._leds = tuple([
             PWMOut(
                 pin,
@@ -251,11 +254,12 @@ class uChameleon:
         # Line Output
         output_gain = output_gain if output_gain is not None else int(supervisor.get_setting("OUTPUT_GAIN", 0))  # dB
         self._codec.left_line_output_enabled = True
-        self._codec.left_line_output_gain = output_gain
-        self._codec.left_line_output_muted = False
         if not self._mono:
             self._codec.right_line_output_enabled = True
-            self._codec.right_line_output_gain = output_gain
+        self._output_gain = None
+        self.output_gain = output_gain
+        self._codec.left_line_output_muted = False
+        if not self._mono:
             self._codec.right_line_output_muted = False
 
         # True Bypass
@@ -360,6 +364,8 @@ class uChameleon:
 
     @leds.setter
     def leds(self, value: bool|int|float|tuple) -> None:
+        if self._leds_held:
+            return
         if type(value) in {bool, int}:
             value = float(value)
         if type(value) is float:
@@ -368,6 +374,14 @@ class uChameleon:
         if len(value) > 0:
             for i, led in enumerate(self._leds):
                 led.duty_cycle = value[i % len(value)]
+
+    def hold_leds(self, value: bool|int|float|tuple|None) -> None:
+        """Sets the LEDs and keeps the program from changing them, which is how the pedal asks
+        something of the player. None gives the LEDs back to the program."""
+        self._leds_held = False
+        if value is not None:
+            self.leds = value
+            self._leds_held = True
 
     @property
     def left_button(self) -> Button:
@@ -415,6 +429,35 @@ class uChameleon:
             self._codec.left_input_gain = gain  # dB
             if not self._mono:
                 self._codec.right_input_gain = gain  # dB
+
+    @property
+    def base_input_gain(self) -> float:
+        """The INPUT_GAIN setting in dB, which input_gain is relative to. Changing it applies the
+        new gain at once, keeping the relative gain that a program has set."""
+        return self._base_input_gain
+
+    @base_input_gain.setter
+    def base_input_gain(self, value: float) -> None:
+        relative = self._input_gain
+        self._base_input_gain = min(max(float(value), 0.0), _MAX_INPUT_GAIN)
+        self._input_gain = None  # apply it even if the relative gain is the same
+        self.input_gain = relative
+
+    @property
+    def output_gain(self) -> int:
+        """The gain of the line output in dB, which is the OUTPUT_GAIN setting until it is changed.
+        The codec has a gain of -6 to 29 dB in steps of 1 dB, and a value outside of that is limited
+        to it, which this then returns."""
+        return self._output_gain
+
+    @output_gain.setter
+    def output_gain(self, value: int) -> None:
+        value = min(max(round(value), _MIN_OUTPUT_GAIN), _MAX_OUTPUT_GAIN)
+        if value != self._output_gain:
+            self._output_gain = value
+            self._codec.left_line_output_gain = value  # dB
+            if not self._mono:
+                self._codec.right_line_output_gain = value  # dB
 
     @property
     def codec(self) -> TLV320AIC3204:

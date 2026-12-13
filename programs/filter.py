@@ -2,6 +2,16 @@
 #
 # SPDX-License-Identifier: GPLv3
 
+"""Filter
+
+Filter with an adjustable frequency and resonance, one or two poles, and an LFO or an auto sweep.
+
+knobs: FREQ, RES, RATE
+left switch: POLES, 1, 2
+right switch: LFO, OFF, ON
+footswitches: AUTO, BYPASS
+"""
+
 from audiofilters import Distortion, Filter
 import synthio
 

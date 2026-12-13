@@ -4,6 +4,15 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 Tod Kurt
 # SPDX-License-Identifier: MIT
 
+"""Synth
+
+Plays a synth patch for each note it hears in the input.
+
+knobs: MIX, SENSE, LEVEL
+modes: FAT BASS, SLOW PAD, BENDER, ACID
+footswitches: HOLD, BYPASS
+"""
+
 import array
 from audiomixer import Mixer
 import audiotap

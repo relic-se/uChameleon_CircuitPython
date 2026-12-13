@@ -4,6 +4,15 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 Tod Kurt
 # SPDX-License-Identifier: MIT
 
+"""Sampler
+
+Plays a sample for each note it hears in the input.
+
+knobs: MIX, SENSE, LEVEL
+modes: PIANO, CELLO, VOICE, MEOW
+footswitches: HOLD, BYPASS
+"""
+
 import adafruit_wave
 import array
 from audiomixer import Mixer

@@ -2,6 +2,16 @@
 #
 # SPDX-License-Identifier: GPLv3
 
+"""EQ
+
+Three band equalizer with a high cut, a low cut and a clean boost.
+
+knobs: BASS, MID, TREBLE
+left switch: HIGH CUT, OFF, ON
+right switch: LOW CUT, OFF, ON
+footswitches: BOOST, BYPASS
+"""
+
 import synthio
 from audiofilters import Distortion, DistortionMode, Filter
 
