@@ -1014,3 +1014,50 @@ def test_an_empty_name_goes_back_to_the_default(pedal, client):
 def test_a_bad_name_is_not_saved(pedal, client):
     assert client.request("PUT", "/api/remote", {"name": "not a name"})[0] == 400
     assert pedal.saves == []
+
+
+# The body of a request that comes in parts
+
+class Socket:
+    """Sends its parts one at a time, and times out when there are no more."""
+
+    def __init__(self, *parts):
+        self.parts = list(parts)
+        self.timeout = None
+
+    def settimeout(self, value):
+        self.timeout = value
+
+    def recv_into(self, buffer, size):
+        if not self.parts:
+            raise TimeoutError
+        part = self.parts.pop(0)
+        assert len(part) <= size
+        buffer[:len(part)] = part
+        return len(part)
+
+
+class Request:
+    def __init__(self, body, length, sock):
+        self.body = body
+        self.headers = {"Content-Length": str(length)}
+        self.connection = sock
+
+
+def test_a_body_that_arrived_whole_is_kept():
+    assert remote.whole_body(Request(b"abc", 3, Socket())) == b"abc"
+    assert remote.whole_body(Request(b"", 0, Socket())) == b""
+
+
+def test_the_rest_of_a_body_that_came_in_parts_is_read_with_more_time():
+    sock = Socket(b"def", b"ghij")
+    assert remote.whole_body(Request(b"abc", 10, sock)) == b"abcdefghij"
+    assert sock.timeout == remote.BODY_TIMEOUT
+
+
+def test_a_body_that_never_arrives_whole_is_none():
+    assert remote.whole_body(Request(b"abc", 10, Socket(b"de"))) is None
+
+
+def test_a_body_that_is_too_large_is_not_read():
+    assert remote.whole_body(Request(b"", remote.MAX_BODY + 1, Socket())) is None

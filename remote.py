@@ -42,6 +42,8 @@ MAX_PASSWORD = 63  # characters, the most that wpa2 allows for a network
 MAX_SSID = 32
 MUTE_UPDATE = 10000  # ms of silence from each request of an update, so that it ends if the page goes away
 MUTE_SAVE = 400  # ms of silence for a write to settings.toml
+BODY_TIMEOUT = 5  # seconds to wait for each part of the body of a request that came in parts
+MAX_BODY = 16384  # bytes, more than the largest request of the page (the manifest of an update)
 
 STATUS_TEXT = {
     200: "OK",
@@ -50,10 +52,41 @@ STATUS_TEXT = {
     403: "Forbidden",
     404: "Not Found",
     405: "Method Not Allowed",
+    408: "Request Timeout",
     409: "Conflict",
     429: "Too Many Requests",
     500: "Internal Server Error",
 }
+
+def whole_body(request: Any) -> bytes|None:
+    """The body of a request, or None if not all of it arrived.
+
+    The server gives up on the body after its socket_timeout, which is short so that a request
+    doesn't hold up the program. The parts of a large body, such as those of an update, can be further
+    apart than that, and a body that was cut short would fail its signature as if the password was
+    wrong. So the rest of it is read here, with more time."""
+    body = request.body or b""
+    try:
+        length = int(request.headers.get("Content-Length") or 0)
+    except ValueError:
+        return None
+    if length > MAX_BODY:
+        return None
+    if len(body) >= length:
+        return body[:length]
+    sock = request.connection
+    buffer = bytearray(1024)
+    try:
+        sock.settimeout(BODY_TIMEOUT)
+        while len(body) < length:
+            count = sock.recv_into(buffer, min(len(buffer), length - len(body)))
+            if not count:
+                return None
+            body += bytes(buffer[:count])
+    except OSError:  # TimeoutError is one too
+        return None
+    return body
+
 
 # The results of Auth.check
 OK = "ok"
@@ -687,13 +720,17 @@ class Remote:
                 if request.method == "OPTIONS":
                     return Response(request, "", status=(204, "No Content"), headers=headers)
             try:
-                status, data = self.api.handle(
-                    request.method,
-                    request.path,
-                    request.headers.get("X-Counter"),
-                    request.headers.get("X-Signature"),
-                    request.body,
-                )
+                body = whole_body(request)
+                if body is None:
+                    status, data = 408, {"error": "incomplete"}
+                else:
+                    status, data = self.api.handle(
+                        request.method,
+                        request.path,
+                        request.headers.get("X-Counter"),
+                        request.headers.get("X-Signature"),
+                        body,
+                    )
             except Exception:  # an error of this must not stop the server or the program
                 status, data = 500, {"error": "failure"}
             return JSONResponse(
