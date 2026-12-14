@@ -841,6 +841,10 @@ SPDX-License-Identifier: GPLv3
             S.key = null;
             continue;
           }
+          if (r.status === 408 && attempt < 2) {
+            // Not all of it reached the pedal, which then didn't look at it: send it again
+            continue;
+          }
           return r;
         }
         throw new Error("The pedal didn't answer");
@@ -855,8 +859,14 @@ SPDX-License-Identifier: GPLv3
       if (r.status === 429) {
         return "Too many tries. Try again in " + r.data.retry + " seconds.";
       }
-      if (r.status === 401) {
+      if (r.status === 401 && r.data.error === "denied") {
         return "That's not the pedal password.";
+      }
+      if (r.status === 401) {
+        return "The pedal ended the session. Try again.";
+      }
+      if (r.status === 408) {
+        return "The pedal didn't get all of the request. Try again.";
       }
       return r.data.message || "The pedal couldn't do that.";
     }
