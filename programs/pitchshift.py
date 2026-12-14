@@ -24,6 +24,7 @@ pedal = uChameleon()
 effect = PitchShift(
     window=2048,
     overlap=512,
+    mix=1.0,
     buffer_size=2048,
     
     **pedal.audiosample_args,
