@@ -7,8 +7,8 @@
 Three band equalizer with a high cut, a low cut and a clean boost.
 
 knobs: BASS, MID, TREBLE
-left switch: HIGH CUT, OFF, ON
-right switch: LOW CUT, OFF, ON
+left switch: LOW CUT, OFF, ON
+right switch: HIGH CUT, OFF, ON
 footswitches: BOOST, BYPASS
 """
 
@@ -26,8 +26,8 @@ MID_FREQ    = 800  # hz, center of the peaking band
 MID_Q       = 0.9
 TREBLE_FREQ = 3200  # hz, corner of the high shelf
 
-LOW_CUT     = 100  # hz, high-pass filter of the right toggle switch
-HIGH_CUT    = 5000  # hz, low-pass filter of the left toggle switch
+LOW_CUT     = 100  # hz, high-pass filter of the left toggle switch
+HIGH_CUT    = 5000  # hz, low-pass filter of the right toggle switch
 
 BOOST_GAIN  = 6.0  # dB, clean boost of the left footswitch
 
@@ -53,9 +53,9 @@ def get_filters() -> tuple:
     # The toggle switches are pulled up, so a switch that is on reads False
     filters = [bass, mid, treble]
     if not pedal.left_switch.value:
-        filters.append(high_cut)
-    if not pedal.right_switch.value:
         filters.append(low_cut)
+    if not pedal.right_switch.value:
+        filters.append(high_cut)
     return tuple(filters)
 
 eq_effect = Filter(
