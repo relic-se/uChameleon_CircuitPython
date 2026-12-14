@@ -52,6 +52,7 @@ effect = Echo(
     ),
     freq_shift=True,
     filter=None if pedal.left_switch.value else lpf,
+    mix=1.0,
 
     buffer_size=BUFFER_SIZE,
     **pedal.audiosample_args,

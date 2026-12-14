@@ -48,6 +48,7 @@ chorus_effect = Chorus(
     max_delay_ms=MAX_DELAY,
     delay_ms=lfo,
     voices=(MIN_VOICES if pedal.right_switch.value else MAX_VOICES),
+    mix=1.0,
 
     buffer_size=BUFFER_SIZE,
     **pedal.audiosample_args,
