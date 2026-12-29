@@ -5,6 +5,8 @@ CircuitPython guitar effects pedal based around the Raspberry Pi Pico 2 and the 
 
 This firmware is designed to be used with the latest version of [this hardware](https://github.com/relic-se/uChameleon_Hardware). If you would like to use your own hardware device, follow the pin mapping provided by the aforementioned repository.
 
+It needs CircuitPython 11.0.1 or later, which `build/flash.sh` installs. On an older version the distortion program doesn't start, because it uses the anti-aliasing that `audiofilters.Distortion` has since that release.
+
 ## Remote control
 
 With a Raspberry Pi Pico 2 W, the settings of the pedal can be changed from a phone or computer over wifi. A plain Pico 2 doesn't have a radio and runs the same firmware without it. Bluetooth isn't used, because CircuitPython doesn't support it on the radio of the Pico W boards.

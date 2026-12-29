@@ -64,17 +64,14 @@ input_filter = Filter(
     **pedal.audiosample_args,
 )
 
-distortion_args = dict(
+distortion_effect = Distortion(
     soft_clip=True,
+    # Keeps the harmonics of the clipping above half of the sample rate from folding back into the
+    # audible range. Needs CircuitPython 11.0.1 or later.
+    antialias=True,
     mix=not pedal.usb_connected,
     **pedal.audiosample_args,
 )
-try:
-    # Keeps the harmonics of the clipping above half of the sample rate from folding back into the
-    # audible range. Older firmware has no antialias argument and raises TypeError.
-    distortion_effect = Distortion(antialias=True, **distortion_args)
-except TypeError:
-    distortion_effect = Distortion(**distortion_args)
 
 filter_effect = Filter(
     filter=synthio.Biquad(synthio.FilterMode.LOW_PASS, MAX_FILTER),

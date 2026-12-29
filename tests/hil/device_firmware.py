@@ -119,10 +119,7 @@ def distortion(cfg):
         chain = effect
         keep.append(effect)
 
-    try:  # as programs/distortion.py, with anti-aliasing where the firmware has it
-        effect = Distortion(soft_clip=True, antialias=cfg["antialias"], **args)
-    except TypeError:
-        effect = Distortion(soft_clip=True, **args)
+    effect = Distortion(soft_clip=True, antialias=cfg["antialias"], **args)
     effect.mode = getattr(DistortionMode, cfg["mode"])
     effect.pre_gain = cfg["pre_gain"]
     effect.drive = cfg["drive"]
