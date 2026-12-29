@@ -9,7 +9,7 @@
 Plays a synth patch for each note it hears in the input.
 
 knobs: MIX, SENSE, LEVEL
-modes: FAT BASS, SLOW PAD, BENDER, ACID
+modes: FAT BASS, SLOW PAD, BENDER, FIFTHS
 footswitches: HOLD, BYPASS
 """
 
@@ -102,45 +102,49 @@ PATCHES = (
         amp_env=[0.01, 0.08, 0.75, 0.25],
     ),
     Patch(
-        name="acid", synth_type="bassline",
-        wave="SAW",  # "SQU" is the 303's other switch position
-        filt_type="LPF",
-        filt_f=1200,  # the PEAK the sweep starts from
-        filt_q=1.8,  # squelch lives here; push it up toward 3-4
-        envmod=0.75,
-        # THE TWO NUMBERS THAT DECIDE WHETHER YOU HEAR envmod AT ALL.
-        #
-        # fenv_attack is the filter FALL time, and it must be shorter than the
-        # gate (here 0.9 * a 115ms step = 104ms) or the sweep is cut off
-        # partway: at 0.28s it only got 23% of the way down, so envmod=0.75
-        # moved 0.74 octaves instead of 2.0, and envmod=0.2 moved 0.16 -- i.e.
-        # nothing. At 0.09s the sweep completes inside the note.
-        #
-        # The amp decay must be LONGER than that, so the note is still loud
-        # while the cutoff falls. Equal times sound like one gesture (a
-        # pluck), because loudness and brightness drop together and mask each
-        # other. Sustain 0 means every step plucks; there is no held part.
-        amp_env=[0.001, 0.25, 0.0, 0.02],
-        fenv_attack=0.09,  # the FALL time (the sweep runs downward)
-        fenv_release=0.05,
-        # 3 gives the fast drop and long tail that reads as "analog". At 1 the
-        # sweep is a straight line and sounds noticeably more synthetic.
-        fenv_curve=3,
-        # what an accented step gets, on top of the above
-        accent=0.6,
-        accent_cutoff=4000,  # Hz added at full accent
-        accent_q=0.8,  # resonance added at full accent
-        amp_level=0.75,  # un-accented level, so accents have room to be louder
-        slide_time=0.09,
-        transpose=0,
-        # --- BasslineSynth's own effects chain, if this build has
-        # audiofilters. A synthio.Note holds ONE Biquad, so the voice alone
-        # is 12 dB/octave; one extra stage makes 24, where the squelch really
-        # lives. The stage tracks synth.filter's cutoff AND resonance on its
-        # own, so it follows the sweep and the accent with nothing to keep in
-        # sync by hand -- see fx_filter_stages in bassline_synth.py.
-        fx_filter_stages=1,
-    )
+        name="fifths", wave="SQU",
+        # The second oscillator is a FIFTH above the first (a ratio of 1.5,
+        # less a little so the two beat slowly), so every note played into the
+        # pedal comes out as a power chord.
+        detune=1.498,
+        # The filter starts nearly closed and the envelope opens it by
+        # fenv_amount over fenv_attack: a short note is dark and soft, a held
+        # one blooms.
+        filt_type="LPF", filt_f=500, filt_q=1.6,
+        fenv_amount=2800, fenv_attack=0.9, fenv_release=0.5, fenv_curve=2,
+        # Vibrato fades in over vib_delay, so it only reaches notes that are
+        # held. The depth is in octaves: 0.012 is about 14 cents either way.
+        vib_rate=5.5, vib_depth=0.012, vib_delay=0.6,
+        amp_env=[0.02, 0.3, 0.8, 0.5],
+    ),
+    # An example of another patch, which can take the place of any of the four
+    # above: a 303-style bass that plucks, then holds.
+    #
+    # Patch(
+    #     name="acid", wave="SAW",
+    #     # ONE oscillator, as on a 303. Two that are detuned this little drift
+    #     # in and out of phase over seconds, which a held note has time to show.
+    #     detune=1.0,
+    #     # The cutoff is filt_f + the filter envelope. A NEGATIVE fenv_amount
+    #     # makes the envelope a fall: the cutoff starts at filt_f (the peak),
+    #     # drops by fenv_amount over fenv_attack, and rests there (600 Hz) for
+    #     # as long as the note is held. That fall is the pluck.
+    #     filt_type="LPF", filt_f=2600,
+    #     filt_q=1.8,  # squelch lives here; push it up toward 3-4
+    #     fenv_amount=-2000,
+    #     fenv_attack=0.12,  # the FALL time (the sweep runs downward)
+    #     # On note-off the cutoff climbs back to filt_f over fenv_release. It is
+    #     # kept far longer than the amp release so the note is gone before the
+    #     # filter has opened enough to hear.
+    #     fenv_release=1.0,
+    #     # 3 gives the fast drop and long tail that reads as "analog". At 1 the
+    #     # sweep is a straight line and sounds noticeably more synthetic.
+    #     fenv_curve=3,
+    #     # The amp decay is LONGER than the filter fall, so the note is still
+    #     # loud while the cutoff drops. It settles at the sustain level and holds
+    #     # there: the note lasts as long as the one played into the pedal.
+    #     amp_env=[0.001, 0.25, 0.6, 0.08],
+    # ),
 )
 
 # Initialize Hardware
