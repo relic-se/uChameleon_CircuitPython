@@ -68,6 +68,14 @@ usb_midi.set_names(
 
 # Setup Audio
 if supervisor.get_setting("USB_AUDIO", True):
+    # Only CircuitPython 10.0.1 and later can name the audio device. Names over 31 characters can keep
+    # Windows from recognizing it.
+    if hasattr(usb_audio, "set_names"):
+        usb_audio.set_names(
+            microphone_name="uChameleon Audio",
+            speaker_name="uChameleon Audio",
+            headset_name="uChameleon Audio",
+        )
     usb_audio.enable(
         sample_rate=int(supervisor.get_setting("SAMPLE_RATE", 44100)),
         channel_count=1 if supervisor.get_setting("MONO", True) else 2,
