@@ -20,13 +20,19 @@ param(
 $ErrorActionPreference = "Stop"
 
 $RepoPath = Split-Path -Parent $PSScriptRoot
-$Name = Split-Path -Leaf $RepoPath
-$Bundle = Join-Path $RepoPath "dist\$Name.zip"
-$Unpacked = Join-Path $PSScriptRoot $Name
 
-if (-not (Test-Path $Bundle)) {
-    throw "Could not find $Bundle, run build.py first."
+# build.py names the bundle, and the folder inside it, after the repository on GitHub. That is not
+# always the name of this folder: a git worktree or a clone into another folder has its own name.
+$Bundles = @(Get-ChildItem -Path (Join-Path $RepoPath "dist") -Filter "*.zip" -File -ErrorAction SilentlyContinue)
+if ($Bundles.Count -eq 0) {
+    throw "Could not find a program bundle in $(Join-Path $RepoPath 'dist'), run build.py first."
 }
+if ($Bundles.Count -gt 1) {
+    throw "Found more than one program bundle in $(Join-Path $RepoPath 'dist'), run build.py again."
+}
+$Bundle = $Bundles[0].FullName
+$Name = $Bundles[0].BaseName
+$Unpacked = Join-Path $PSScriptRoot $Name
 
 Write-Host "Locating device path..."
 $Pattern = "Found device $([regex]::Escape($BoardId)) at (.*?),"
