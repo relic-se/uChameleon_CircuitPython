@@ -11,7 +11,7 @@ modes: CLIP, OVERDRIVE, WAVESHAPE, LOFI
 footswitches: BOOST, BYPASS
 """
 
-from audiofilters import Distortion, Filter, DistortionMode
+from audiofilters import Distortion, DistortionMode
 import synthio
 
 from gate import Gate
@@ -23,6 +23,7 @@ INPUT_FILTER = 40  # hz
 
 MIN_FILTER = 600
 MAX_FILTER = 12000
+FILTER_STEP = 0.01  # of the frequency that the tone has to move by before it is written to the codec
 
 # The boost is applied to the analog gain of the input, before the ADC, where it adds about 6 dB
 # less noise than digital gain after it. The ADC clips 24 dB sooner while it is on.
@@ -58,11 +59,8 @@ gate = Gate(
 )
 
 # Removes the DC offset of the ADC, which would otherwise be amplified by the boost and make the
-# distortion clip asymmetrically
-input_filter = Filter(
-    filter=synthio.Biquad(synthio.FilterMode.HIGH_PASS, INPUT_FILTER),
-    **pedal.audiosample_args,
-)
+# distortion clip asymmetrically. The codec applies it to its ADC.
+pedal.input_filter = synthio.Biquad(synthio.FilterMode.HIGH_PASS, INPUT_FILTER)
 
 distortion_effect = Distortion(
     soft_clip=True,
@@ -73,21 +71,16 @@ distortion_effect = Distortion(
     **pedal.audiosample_args,
 )
 
-filter_effect = Filter(
-    filter=synthio.Biquad(synthio.FilterMode.LOW_PASS, MAX_FILTER),
-    mix=not pedal.usb_connected,
-    **pedal.audiosample_args,
-)
+# The tone, which the codec applies to its DAC
+max_filter = min(MAX_FILTER, pedal.max_frequency)
+tone = synthio.Biquad(synthio.FilterMode.LOW_PASS, max_filter)
+pedal.output_filter = tone
 
 # Audio Chain
 pedal.play(
-    filter_effect.play(
-        distortion_effect.play(
-            gate.play(
-                input_filter.play(
-                    pedal.audio_in
-                )
-            )
+    distortion_effect.play(
+        gate.play(
+            pedal.audio_in
         )
     )
 )
@@ -103,7 +96,6 @@ while True:
         pedal.bypass = not pedal.bypass
         if pedal.usb_connected:
             distortion_effect.mix = not pedal.bypass
-            filter_effect.mix = not pedal.bypass
 
     pedal.leds = (not pedal.bypass) / (1 + (not boost) * 3)
 
@@ -111,7 +103,9 @@ while True:
     distortion_effect.mode = MODES[mode_index]
 
     pots = pedal.pots
-    filter_effect.filter.frequency = pots[0] * (MAX_FILTER - MIN_FILTER) + MIN_FILTER
+    frequency = pots[0] * (max_filter - MIN_FILTER) + MIN_FILTER
+    if abs(frequency - tone.frequency) > tone.frequency * FILTER_STEP:
+        tone.frequency = frequency
     pedal.level = pots[1]
 
     if pedal.left_button.pressed:

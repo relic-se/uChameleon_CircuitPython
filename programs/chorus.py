@@ -13,7 +13,6 @@ footswitches: FAST, BYPASS
 """
 
 from audiodelays import Chorus
-from audiofilters import Filter
 from synthio import LFO, Biquad, FilterMode
 
 from uchameleon import uChameleon
@@ -54,20 +53,14 @@ chorus_effect = Chorus(
     **pedal.audiosample_args,
 )
 
-filter_effect = Filter(
-    filter=Biquad(FilterMode.LOW_PASS, FILTER_FREQ),
-    mix=(not pedal.left_switch.value),
-
-    buffer_size=BUFFER_SIZE,
-    **pedal.audiosample_args,
-)
+# The codec applies the filter to its DAC
+lpf = Biquad(FilterMode.LOW_PASS, min(FILTER_FREQ, pedal.max_frequency))
+pedal.output_filter = None if pedal.left_switch.value else lpf
 
 # Audio Chain
 pedal.play(
-    filter_effect.play(
-        chorus_effect.play(
-            pedal.audio_in
-        )
+    chorus_effect.play(
+        pedal.audio_in
     )
 )
 
@@ -87,7 +80,8 @@ while True:
     lfo.offset = pots[2] * (MAX_DELAY - MIN_DELAY) + MIN_DELAY
     lfo.scale = lfo.offset / 2
 
-    filter_effect.mix = not pedal.bypass and not pedal.left_switch.value
+    if pedal.left_switch.rose or pedal.left_switch.fell:
+        pedal.output_filter = None if pedal.left_switch.value else lpf
     if pedal.right_switch.rose or pedal.right_switch.fell:
         chorus_effect.voices = MIN_VOICES if pedal.right_switch.value else MAX_VOICES
 

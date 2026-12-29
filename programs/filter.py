@@ -12,7 +12,8 @@ right switch: LFO, OFF, ON
 footswitches: AUTO, BYPASS
 """
 
-from audiofilters import Distortion, Filter
+import time
+
 import synthio
 
 from uchameleon import uChameleon
@@ -33,80 +34,72 @@ MAX_DEPTH   = (MAX_FILTER - MIN_FILTER) / 4  # hz
 MIN_POLES   = 1
 MAX_POLES   = 2
 
+# A band-pass filter is quiet, more so with resonance. The gain is applied by the codec after the
+# filter, where it clips at full scale.
 MIN_GAIN    = 10.0  # dB
 MAX_GAIN    = 20.0  # dB
 
-BUFFER_SIZE = 2048  # bytes
+# A filter is only written to the codec when it has moved by this much, so that the noise of the
+# knobs doesn't keep the I2C bus busy
+FREQ_STEP   = 0.005  # of the frequency
+Q_STEP      = 0.05
 
 # Initialize Hardware
 pedal = uChameleon()
 
-# Audio Objects
-lfo = synthio.LFO(
-    rate=MIN_SPEED,
-    scale=0.0,
-)
+LOWEST      = 20  # hz
+HIGHEST     = min(20000, pedal.max_frequency)  # hz
 
-filter_frequency = synthio.Math(
-    synthio.MathOperation.MID,
-    20,
-    synthio.Math(
-        synthio.MathOperation.SCALE_OFFSET,
-        lfo,  # auto-wah
-        MAX_DEPTH, # max auto-wah depth
-        MIN_FILTER
-    ),
-    20000
-)
-
+# Filters
 filters = [
     synthio.Biquad(
         synthio.FilterMode.BAND_PASS,
-        filter_frequency,
+        MIN_FILTER,
         MIN_Q,
     )
     for i in range(MAX_POLES)
 ]
 
-effect_filter = Filter(
-    filter=tuple(filters[:MIN_POLES if pedal.left_switch.value else MAX_POLES]),
+def get_filters() -> tuple:
+    return tuple(filters[:MIN_POLES if pedal.left_switch.value else MAX_POLES])
 
-    buffer_size=BUFFER_SIZE,
-    **pedal.audiosample_args,
-)
-
-effect_gain = Distortion(
-    soft_clip=True,
-    mix=0.0,
-    **pedal.audiosample_args,
-)
-
-# Audio Chain
-pedal.play(
-    effect_gain.play(
-        effect_filter.play(
-            pedal.audio_in
-        )
-    )
-)
+# Audio Chain: the codec filters its input and plays it itself, so nothing is processed here
+pedal.input_filter = get_filters()
+pedal.loopback = True
 
 auto = False
+phase = 0.0  # of the LFO, 0.0 to 1.0
+lfo = 0.0  # -1.0 to 1.0
+last = time.monotonic_ns()
 while True:
     pedal.update()
     programs.update(pedal)
 
     pots = pedal.pots
-    filter_frequency.b.c = pots[0] * (MAX_FILTER - MIN_FILTER) + MIN_FILTER
     q = pow(pots[1], 2) * (MAX_Q - MIN_Q) + MIN_Q
-    for x in filters:
-        x.Q = q
-    effect_gain.pre_gain = pots[1] * (MAX_GAIN - MIN_GAIN) + MIN_GAIN
-    lfo.rate = (pow(pots[2], 2) * (MAX_SPEED - MIN_SPEED) + MIN_SPEED) * (1 + (not pedal.left_switch.value and auto))
+    rate = (pow(pots[2], 2) * (MAX_SPEED - MIN_SPEED) + MIN_SPEED) * (1 + (not pedal.left_switch.value and auto))
 
-    lfo.scale = (not pedal.right_switch.value or auto)
-    
+    # Triangle LFO (auto-wah). Nothing is played that would run a synthio.LFO.
+    now = time.monotonic_ns()
+    if not pedal.right_switch.value or auto:
+        phase = (phase + rate * (now - last) / 1e9) % 1.0
+        lfo = 1.0 - abs((phase + 0.25) % 1.0 * 4.0 - 2.0)
+    else:
+        phase = lfo = 0.0
+    last = now
+
+    frequency = pots[0] * (MAX_FILTER - MIN_FILTER) + MIN_FILTER + lfo * MAX_DEPTH
+    frequency = min(max(frequency, LOWEST), HIGHEST)
+    if abs(frequency - filters[0].frequency) > filters[0].frequency * FREQ_STEP:
+        for x in filters:
+            x.frequency = frequency
+    if abs(q - filters[0].Q) > Q_STEP:
+        for x in filters:
+            x.Q = q
+    pedal.input_volume = pots[1] * (MAX_GAIN - MIN_GAIN) + MIN_GAIN
+
     if pedal.left_switch.rose or pedal.left_switch.fell:
-        effect_filter.filter = tuple(filters[:MIN_POLES if pedal.left_switch.value else MAX_POLES])
+        pedal.input_filter = get_filters()
 
     if pedal.left_button.pressed:
         auto = True
@@ -116,7 +109,5 @@ while True:
     if pedal.right_button.released:
         pedal.bypass = not pedal.bypass
         pedal.mix = not pedal.bypass
-        effect_filter.mix = not pedal.bypass
-        effect_gain.mix = not pedal.bypass
 
-    pedal.leds = (lfo.value + 1) / 2 * (not pedal.bypass)
+    pedal.leds = (lfo + 1) / 2 * (not pedal.bypass)
