@@ -12,8 +12,18 @@ else
     BOARD_ID="$1"
 fi
 
-REPO_PATH="$(dirname "${PWD}")"
-NAME="$(basename "${REPO_PATH}")"
+# build.py names the bundle, and the folder inside it, after the repository on GitHub. That is not
+# always the name of this folder: a git worktree or a clone into another folder has its own name.
+BUNDLE_COUNT="$(ls ../dist/*.zip 2>/dev/null | wc -l)"
+if [ "${BUNDLE_COUNT}" -eq 0 ]; then
+    echo "Could not find a program bundle in ../dist, run build.py first."
+    exit 1
+fi
+if [ "${BUNDLE_COUNT}" -gt 1 ]; then
+    echo "Found more than one program bundle in ../dist, run build.py again."
+    exit 1
+fi
+NAME="$(basename "$(ls ../dist/*.zip)" .zip)"
 
 echo "Installing requirements..."
 circup install -r ../requirements.txt
