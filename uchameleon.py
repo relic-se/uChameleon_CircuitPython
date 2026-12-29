@@ -32,6 +32,8 @@ _MUTE_DB = -99.9
 _MAX_INPUT_GAIN = 47.5  # maximum analog gain of the input amplifier of the codec
 _MIN_OUTPUT_GAIN = -6  # dB, range of the gain of the line output of the codec
 _MAX_OUTPUT_GAIN = 29
+_MIN_INPUT_VOLUME = -12  # dB, range of the digital volume of the ADC of the codec
+_MAX_INPUT_VOLUME = 20
 _IMPEDANCES = {10: IMPEDANCE_10K, 20: IMPEDANCE_20K, 40: IMPEDANCE_40K}  # kΩ, of the inputs of the codec
 
 def _gain_to_db(gain: float, minimum: float) -> float:
@@ -270,6 +272,13 @@ class uChameleon:
         if self.usb_connected:
             self._pin_bypass.value = True  # Always on if using USB audio
 
+        # Codec Filters
+        self._input_filter = None
+        self._output_filter = None
+        self._usb_filter = None
+        self._input_volume = 0.0
+        self._loopback = False
+
         # Control Parameters
         self._bypass = bypass
         self._bypass_changed = True
@@ -323,11 +332,16 @@ class uChameleon:
             self._usb_mixer.voice[0].level = self._level
             if self._bypass_changed:
                 self._bypass_changed = False
+                # The input is heard as it is while bypassed, without the filter of the ADC
+                self._apply_input()
                 self._usb_mixer.stop_voice()
                 usb_microphone.stop()
                 usb_microphone.play(self._audio_in if self._bypass else self._usb_mixer)
                 if not self._bypass and self._sample is not None:
-                    self._usb_mixer.play(self._sample)
+                    self._usb_mixer.play(
+                        self._sample if self._usb_filter is None
+                        else self._usb_filter.play(self._sample)
+                    )
         else:
             self._pin_bypass.value = not self._bypass
             self._bypass_changed = False
@@ -495,6 +509,84 @@ class uChameleon:
             if not self._mono:
                 self._codec.right_line_output_muted = value
 
+    def _apply_input(self) -> None:
+        # Over USB the input itself is heard while bypassed, which the relay does on analog
+        bypassed = self._bypass and self.usb_connected
+        self._codec.adc_filter = None if bypassed else self._input_filter
+        self._codec.adc_volume = 0.0 if bypassed else self._input_volume
+
+    @property
+    def input_filter(self):
+        """The filters of the ADC of the codec: a `synthio.Biquad`, a list or tuple of up to 5 of
+        them, or None. They are applied by the codec before the audio reaches `audio_in`, at no
+        cost to the processor, and are heard on both the output and USB audio, but not in the dry
+        signal of `mix`, which is analog. Changes to the frequency, Q or A of a filter are applied
+        by `update()`."""
+        return self._input_filter
+
+    @input_filter.setter
+    def input_filter(self, value) -> None:
+        self._input_filter = value
+        self._apply_input()
+
+    @property
+    def input_volume(self) -> float:
+        """The digital gain in dB that the codec applies after `input_filter`, from -12 to 20 in
+        steps of 0.5 dB. A value outside of that is limited to it, which this then returns. Unlike
+        `input_gain` it is applied after the ADC, so it clips at full scale rather than at the
+        input, and raises the noise of the ADC with the signal."""
+        return self._input_volume
+
+    @input_volume.setter
+    def input_volume(self, value: float) -> None:
+        value = round(min(max(value, _MIN_INPUT_VOLUME), _MAX_INPUT_VOLUME) * 2) / 2
+        if value != self._input_volume:
+            self._input_volume = value
+            self._apply_input()
+
+    @property
+    def output_filter(self):
+        """The filters of the DAC of the codec: a `synthio.Biquad`, a list or tuple of them, or
+        None. They are applied by the codec to what is played, after `level` and not to the dry
+        signal of `mix`. The codec has 3 of them at a sample rate of 44100 and 6 otherwise.
+
+        USB audio doesn't pass through the DAC, so with USB connected the same filters are applied
+        by the processor instead."""
+        return self._output_filter
+
+    @output_filter.setter
+    def output_filter(self, value) -> None:
+        self._output_filter = value
+        if not self.usb_connected:
+            self._codec.dac_filter = value
+        elif self._usb_filter is not None:
+            self._usb_filter.filter = value
+        elif value is not None:
+            from audiofilters import Filter
+            self._usb_filter = Filter(filter=value, **self.audiosample_args)
+            # Play through it from now on
+            self._bypass_changed = True
+            self._needs_update = True
+
+    @property
+    def loopback(self) -> bool:
+        """Whether the codec plays its own input: the ADC feeds the DAC within the codec, after
+        `input_filter` and `input_volume` and before `output_filter`, and nothing passes through
+        the processor. This is all that a program needs if the codec does its processing, in place
+        of `play()`. What is given to `play()` is not heard on the output while this is on."""
+        return self._loopback
+
+    @loopback.setter
+    def loopback(self, value: bool) -> None:
+        value = bool(value)
+        if value != self._loopback:
+            self._loopback = value
+            self._codec.adc_loopback = value
+            if self.usb_connected:
+                self._sample = self._audio_in if value else None
+                self._bypass_changed = True
+                self._needs_update = True
+
     @property
     def codec(self) -> TLV320AIC3204:
         return self._codec
@@ -513,6 +605,12 @@ class uChameleon:
     @property
     def sample_rate(self) -> int:
         return self._sample_rate
+
+    @property
+    def max_frequency(self) -> float:
+        """The highest frequency in hz of a filter, which is just under half of the sample rate. The
+        codec doesn't take a filter above that."""
+        return self._sample_rate * 0.45
 
     @property
     def bits_per_sample(self) -> int:
@@ -570,6 +668,10 @@ class uChameleon:
 
     def update(self) -> None:
         self._update_codec()
-        
+
+        # Applies changes to the frequency, Q and A of the filters. Nothing is written to the codec
+        # if they are the same.
+        self._codec.update()
+
         for debouncer in (self._left_button, self._right_button, self._left_switch, self._right_switch):
             debouncer.update()

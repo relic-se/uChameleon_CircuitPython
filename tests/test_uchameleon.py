@@ -28,6 +28,9 @@ class Codec:
             self.writes.append(name)
         object.__setattr__(self, name, value)
 
+    def update(self):
+        pass
+
 
 class Pin:
     value = False
@@ -45,6 +48,11 @@ def make_pedal(mix=0.5, level=1.0, bypass=False, mono=True):
     pedal._wet_step = None
     pedal._dry_step = None
     pedal._needs_update = True
+    pedal._input_filter = None
+    pedal._output_filter = None
+    pedal._usb_filter = None
+    pedal._input_volume = 0.0
+    pedal._loopback = False
     pedal._update_codec()
     return pedal
 
@@ -181,3 +189,60 @@ def test_a_mono_pedal_only_mutes_the_left_output():
     pedal._muted = False
     pedal.muted = True
     assert not hasattr(pedal._codec, "right_line_output_muted")
+
+
+# Codec filters
+
+
+def test_the_input_filter_is_the_filter_of_the_adc():
+    pedal = make_pedal()
+    filters = (object(), object())
+    pedal.input_filter = filters
+    assert pedal.input_filter is filters
+    assert pedal._codec.adc_filter is filters
+    pedal.input_filter = None
+    assert pedal._codec.adc_filter is None
+
+
+def test_the_output_filter_is_the_filter_of_the_dac_on_analog():
+    pedal = make_pedal()
+    biquad = object()
+    pedal.output_filter = biquad
+    assert pedal.output_filter is biquad
+    assert pedal._codec.dac_filter is biquad
+    assert pedal._usb_filter is None
+
+
+def test_the_input_volume_is_limited_to_the_range_of_the_adc():
+    pedal = make_pedal()
+    pedal.input_volume = 12.3
+    assert pedal.input_volume == 12.5 and pedal._codec.adc_volume == 12.5
+    pedal.input_volume = 30
+    assert pedal.input_volume == 20 and pedal._codec.adc_volume == 20
+    pedal.input_volume = -30
+    assert pedal.input_volume == -12 and pedal._codec.adc_volume == -12
+
+
+def test_the_same_input_volume_does_not_write_to_the_codec():
+    pedal = make_pedal()
+    pedal.input_volume = 10
+    pedal._codec.writes.clear()
+    pedal.input_volume = 10.1  # the same half decibel
+    assert pedal._codec.writes == []
+
+
+def test_loopback_plays_the_adc_on_the_dac():
+    pedal = make_pedal()
+    pedal.loopback = True
+    assert pedal.loopback is True and pedal._codec.adc_loopback is True
+    pedal._codec.writes.clear()
+    pedal.loopback = True
+    assert pedal._codec.writes == []
+    pedal.loopback = False
+    assert pedal._codec.adc_loopback is False
+
+
+def test_the_highest_filter_frequency_is_below_half_of_the_sample_rate():
+    pedal = make_pedal()
+    pedal._sample_rate = 8000
+    assert pedal.max_frequency < 4000

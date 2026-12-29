@@ -44,15 +44,21 @@ effect_pitch = GranularPitchShift(
     **pedal.audiosample_args,
 )
 
+# The filters of the reverb. On analog only the reverb is played, the dry signal being mixed in by
+# the codec, so the codec applies them to its DAC: filtering the reverb afterwards is the same as
+# filtering what goes into it. Over USB the reverb mixes in the dry signal itself, which must not
+# be filtered, so the filters stay in the reverb.
+CODEC_FILTERS = not pedal.usb_connected
+PRE_FILTERS = (
+    Biquad(FilterMode.LOW_PASS, min(16000, pedal.max_frequency)),
+    Biquad(FilterMode.HIGH_PASS, 200),
+)
 lpf = Biquad(FilterMode.LOW_PASS, FILTER_FREQ)
+
 effect_reverb = Freeverb(
     roomsize=0.0,
     damp=0.0,
-    pre_filter=(
-        Biquad(FilterMode.LOW_PASS, 16000),
-        Biquad(FilterMode.HIGH_PASS, 200),
-    ),
-    post_filter=None if pedal.left_switch.value else lpf,
+    pre_filter=None if CODEC_FILTERS else PRE_FILTERS,
     # Wet only: the codec mixes in the dry signal. The default mix of 0.5 also plays a delayed copy
     # of the dry signal at full level next to the reverb, which clips loud notes.
     mix=1.0,
@@ -60,6 +66,14 @@ effect_reverb = Freeverb(
     buffer_size=BUFFER_SIZE,
     **pedal.audiosample_args,
 )
+
+def set_filter() -> None:
+    post_filter = None if pedal.left_switch.value else lpf
+    if CODEC_FILTERS:
+        pedal.output_filter = PRE_FILTERS if post_filter is None else PRE_FILTERS + (post_filter,)
+    else:
+        effect_reverb.post_filter = post_filter
+set_filter()
 
 # Audio Chain
 pedal.play(
@@ -81,7 +95,7 @@ while True:
         effect_reverb.mix = pots[2] * (not pedal.bypass)
 
     if pedal.left_switch.rose or pedal.left_switch.fell:
-        effect_reverb.post_filter = None if pedal.left_switch.value else lpf
+        set_filter()
     
     if pedal.right_switch.rose or pedal.right_switch.fell:
         effect_pitch.mix = PITCH_MIX * (not pedal.right_switch.value) * (not pedal.bypass)
