@@ -29,7 +29,8 @@ SRC_FILES = [
     "remote.py",
     "settings.py",
     "settings.toml",
-    "uchameleon.py"
+    "uchameleon.py",
+    "updater.py"
 ]
 
 # Files that an update of the pedal from its web page never replaces (see updater.py), or that aren't its
