@@ -20,7 +20,7 @@ from uchameleon import uChameleon
 import programs
 
 # Constants
-MAX_DEPTH = 2.0  # semitones
+MAX_DEPTH = 1.0  # semitones to each side of the played note
 
 MIN_RATE  = 0.1  # hz
 MAX_RATE  = 8.0  # hz
@@ -60,8 +60,8 @@ lfo = synthio.Math(
     synthio.LFO(
         waveform=np.zeros(SAMPLE_SIZE, dtype=np.int16),
         rate=MIN_RATE,
-        scale=0.5,
-        offset=-0.5,
+        scale=1.0,
+        offset=0.0,
     ),
     0.0,  # Semitones
     0.0  # Offset
